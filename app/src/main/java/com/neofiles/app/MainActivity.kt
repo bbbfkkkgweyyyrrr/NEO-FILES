@@ -72,6 +72,7 @@ private fun NeoFilesApp() {
     var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
     var grid by remember { mutableStateOf(false) }
     var iconSize by remember { mutableIntStateOf(preferences.getInt("icon_size", 28).coerceIn(20, 48)) }
+    var monochromeIcons by remember { mutableStateOf(preferences.getBoolean("monochrome_icons", false)) }
     var showBottomLabels by remember { mutableStateOf(preferences.getBoolean("bottom_labels", true)) }
     var bottomCompact by remember { mutableStateOf(preferences.getBoolean("bottom_compact", false)) }
     var animateTabs by remember { mutableStateOf(preferences.getBoolean("animate_tabs", true)) }
@@ -295,7 +296,7 @@ private fun NeoFilesApp() {
                     onShowHidden = { showHidden = it },
                     sortMode = sortMode,
                     onSort = { sortMode = it },
-                    iconSize = iconSize,
+                    iconSize = iconSize, monochromeIcons = monochromeIcons,
                     hasFolder = currentDir != null,
                     onChoose = { treePicker.launch(null) },
                     onOpen = { file ->
@@ -341,6 +342,7 @@ private fun NeoFilesApp() {
                     onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() },
                     grid = grid, onGrid = { grid = it },
                     iconSize = iconSize, onIconSize = { iconSize = it; preferences.edit().putInt("icon_size", it).apply() },
+                    monochromeIcons = monochromeIcons, onMonochromeIcons = { monochromeIcons = it; preferences.edit().putBoolean("monochrome_icons", it).apply() },
                     showBottomLabels = showBottomLabels, onBottomLabels = { showBottomLabels = it; preferences.edit().putBoolean("bottom_labels", it).apply() },
                     bottomCompact = bottomCompact, onBottomCompact = { bottomCompact = it; preferences.edit().putBoolean("bottom_compact", it).apply() },
                     animateTabs = animateTabs, onAnimateTabs = { animateTabs = it; preferences.edit().putBoolean("animate_tabs", it).apply() },
@@ -483,7 +485,7 @@ private fun FilesScreen(
     onCategory: (String) -> Unit,
     favoriteUris: Set<String>,
     onToggleFavorite: (DocumentFile) -> Unit,
-    grid: Boolean, iconSize: Int,
+    grid: Boolean, iconSize: Int, monochromeIcons: Boolean,
     onGrid: () -> Unit,
     hasFolder: Boolean,
     onChoose: () -> Unit,
@@ -563,7 +565,7 @@ private fun FilesScreen(
             ) {
                 gridItems(entries, key = { it.uri.toString() }) { file ->
                     FileGridItem(
-                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize,
+                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize, monochromeIcons = monochromeIcons,
                         onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
                         favorite = file.uri.toString() in favoriteUris,
                         onToggleFavorite = { onToggleFavorite(file) },
@@ -590,7 +592,7 @@ private fun FilesScreen(
 
 @Composable
 private fun FileGridItem(
-    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int,
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int, monochromeIcons: Boolean,
     favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
@@ -601,7 +603,7 @@ private fun FileGridItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                    null, tint = NeoRed, modifier = Modifier.size(iconSize.dp)
+                    null, tint = if (monochromeIcons) MaterialTheme.colorScheme.onSurfaceVariant else NeoRed, modifier = Modifier.size(iconSize.dp)
                 )
                 Spacer(Modifier.weight(1f))
                 Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
@@ -624,7 +626,7 @@ private fun FileGridItem(
 
 @Composable
 private fun FileRow(
-    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int,
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int, monochromeIcons: Boolean,
     favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
@@ -635,7 +637,7 @@ private fun FileRow(
             Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
             Icon(
                 if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                null, tint = if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                null, tint = if (monochromeIcons) MaterialTheme.colorScheme.onSurfaceVariant else if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(iconSize.dp)
             )
             Spacer(Modifier.width(10.dp))
@@ -705,6 +707,7 @@ private fun SettingsScreen(
     onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit,
     accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
     iconSize: Int, onIconSize: (Int) -> Unit,
+    monochromeIcons: Boolean, onMonochromeIcons: (Boolean) -> Unit,
     showBottomLabels: Boolean, onBottomLabels: (Boolean) -> Unit,
     bottomCompact: Boolean, onBottomCompact: (Boolean) -> Unit,
     animateTabs: Boolean, onAnimateTabs: (Boolean) -> Unit,
@@ -830,6 +833,7 @@ private fun SettingsScreen(
             Toggle("Миниатюры файлов", showThumbnails, { showThumbnails = it; saveBool("thumbnails", it) })
             Text("Прозрачность: $glassAlpha%", style = MaterialTheme.typography.bodyMedium)
             Slider(value = glassAlpha.toFloat(), onValueChange = { onGlassAlpha(it.toInt()) }, valueRange = 20f..100f)
+            Toggle("Монохромные иконки", monochromeIcons, onMonochromeIcons)
             Text("Размер иконок: $iconSize dp", style = MaterialTheme.typography.bodyMedium)
             Slider(value = iconSize.toFloat(), onValueChange = { onIconSize(it.toInt()) }, valueRange = 20f..48f)
             Text("Акцентный цвет", fontWeight = FontWeight.Medium)
