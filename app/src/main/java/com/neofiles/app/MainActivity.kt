@@ -72,6 +72,12 @@ private fun NeoFilesApp() {
     var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
     var grid by remember { mutableStateOf(false) }
     var iconSize by remember { mutableIntStateOf(preferences.getInt("icon_size", 28).coerceIn(20, 48)) }
+    var showBottomLabels by remember { mutableStateOf(preferences.getBoolean("bottom_labels", true)) }
+    var bottomCompact by remember { mutableStateOf(preferences.getBoolean("bottom_compact", false)) }
+    var animateTabs by remember { mutableStateOf(preferences.getBoolean("animate_tabs", true)) }
+    var animationSpeed by remember { mutableIntStateOf(preferences.getInt("animation_speed", 3).coerceIn(1, 5)) }
+    var glassAlpha by remember { mutableIntStateOf(preferences.getInt("glass_alpha", 82).coerceIn(20, 100)) }
+    var glassEnabled by remember { mutableStateOf(preferences.getBoolean("glass_enabled", true)) }
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -182,7 +188,7 @@ private fun NeoFilesApp() {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = .88f), tonalElevation = 8.dp, shadowElevation = 12.dp) {
+                Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = if (glassEnabled) glassAlpha / 100f else 1f), tonalElevation = 8.dp, shadowElevation = 12.dp) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         val destinations = listOf(
                             Triple("Главная", Icons.Default.Home, 0), Triple("Файлы", Icons.Default.Folder, 1),
@@ -211,10 +217,12 @@ private fun NeoFilesApp() {
                                 } else if (index == 0 && currentDir?.name == ".NEO_TRASH") currentDir = rootDir
                             }, shape = RoundedCornerShape(18.dp), color = if (active) accent.copy(alpha = .16f) else Color.Transparent,
                                 border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f)) else null) {
-                                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.padding(horizontal = if (bottomCompact) 8.dp else 12.dp, vertical = if (bottomCompact) 5.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(icon, null, tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(label, color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                                    if (showBottomLabels) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(label, color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                                    }
                                 }
                             }
                         }
@@ -229,7 +237,13 @@ private fun NeoFilesApp() {
                 }
             }
         ) { padding ->
-            AnimatedContent(targetState = selectedTab, transitionSpec = { (fadeIn() + androidx.compose.animation.slideInHorizontally { it / 12 }).togetherWith(fadeOut() + androidx.compose.animation.slideOutHorizontally { -it / 12 }) }, label = "neo-tabs") { tab ->
+            AnimatedContent(targetState = selectedTab, transitionSpec = {
+                if (animateTabs) {
+                    val duration = 420 - animationSpeed * 65
+                    (fadeIn(androidx.compose.animation.core.tween(duration)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(duration)) { it / 12 })
+                        .togetherWith(fadeOut(androidx.compose.animation.core.tween(duration)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(duration)) { -it / 12 })
+                } else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            }, label = "neo-tabs") { tab ->
             when (tab) {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
@@ -327,6 +341,12 @@ private fun NeoFilesApp() {
                     onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() },
                     grid = grid, onGrid = { grid = it },
                     iconSize = iconSize, onIconSize = { iconSize = it; preferences.edit().putInt("icon_size", it).apply() },
+                    showBottomLabels = showBottomLabels, onBottomLabels = { showBottomLabels = it; preferences.edit().putBoolean("bottom_labels", it).apply() },
+                    bottomCompact = bottomCompact, onBottomCompact = { bottomCompact = it; preferences.edit().putBoolean("bottom_compact", it).apply() },
+                    animateTabs = animateTabs, onAnimateTabs = { animateTabs = it; preferences.edit().putBoolean("animate_tabs", it).apply() },
+                    animationSpeed = animationSpeed, onAnimationSpeed = { animationSpeed = it; preferences.edit().putInt("animation_speed", it).apply() },
+                    glassAlpha = glassAlpha, onGlassAlpha = { glassAlpha = it; preferences.edit().putInt("glass_alpha", it).apply() },
+                    glassEnabled = glassEnabled, onGlassEnabled = { glassEnabled = it; preferences.edit().putBoolean("glass_enabled", it).apply() },
                     showHidden = showHidden, onShowHidden = { showHidden = it },
                     sortMode = sortMode, onSort = { sortMode = it },
                     onPinConfigured = { appUnlocked = true }
@@ -685,13 +705,17 @@ private fun SettingsScreen(
     onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit,
     accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
     iconSize: Int, onIconSize: (Int) -> Unit,
+    showBottomLabels: Boolean, onBottomLabels: (Boolean) -> Unit,
+    bottomCompact: Boolean, onBottomCompact: (Boolean) -> Unit,
+    animateTabs: Boolean, onAnimateTabs: (Boolean) -> Unit,
+    animationSpeed: Int, onAnimationSpeed: (Int) -> Unit,
+    glassAlpha: Int, onGlassAlpha: (Int) -> Unit,
+    glassEnabled: Boolean, onGlassEnabled: (Boolean) -> Unit,
     showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit,
     onPinConfigured: () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
-    var animationSpeed by remember { mutableIntStateOf(prefs.getInt("animation_speed", 3).coerceIn(1, 5)) }
-    var glassAlpha by remember { mutableIntStateOf(prefs.getInt("glass_alpha", 82).coerceIn(20, 100)) }
     var compactRows by remember { mutableStateOf(prefs.getBoolean("compact_rows", false)) }
     var showExtensions by remember { mutableStateOf(prefs.getBoolean("show_extensions", true)) }
     var showFileSize by remember { mutableStateOf(prefs.getBoolean("show_file_size", true)) }
@@ -701,11 +725,7 @@ private fun SettingsScreen(
     var foldersFirst by remember { mutableStateOf(prefs.getBoolean("folders_first", true)) }
     var confirmDelete by remember { mutableStateOf(prefs.getBoolean("confirm_delete", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
-    var bottomLabels by remember { mutableStateOf(prefs.getBoolean("bottom_labels", true)) }
-    var bottomCompact by remember { mutableStateOf(prefs.getBoolean("bottom_compact", false)) }
-    var animateTabs by remember { mutableStateOf(prefs.getBoolean("animate_tabs", true)) }
     var animateCards by remember { mutableStateOf(prefs.getBoolean("animate_cards", true)) }
-    var glassEnabled by remember { mutableStateOf(prefs.getBoolean("glass_enabled", true)) }
     var blurEnabled by remember { mutableStateOf(prefs.getBoolean("blur_enabled", true)) }
     var dynamicContrast by remember { mutableStateOf(prefs.getBoolean("dynamic_contrast", true)) }
     var dotPattern by remember { mutableStateOf(prefs.getBoolean("dot_pattern", true)) }
@@ -803,13 +823,13 @@ private fun SettingsScreen(
         Section("Тема и оформление") {
             Toggle("Системная тема", systemTheme, { onSystem(true) })
             Toggle("Тёмная тема", !systemTheme && dark, { onDark(it) })
-            Toggle("Стеклянные карточки", glassEnabled, { glassEnabled = it; saveBool("glass_enabled", it) })
+            Toggle("Стеклянные карточки", glassEnabled, onGlassEnabled)
             Toggle("Размытие стекла (если поддерживается)", blurEnabled, { blurEnabled = it; saveBool("blur_enabled", it) })
             Toggle("Динамический контраст", dynamicContrast, { dynamicContrast = it; saveBool("dynamic_contrast", it) })
             Toggle("Точечный декор Nothing", dotPattern, { dotPattern = it; saveBool("dot_pattern", it) })
             Toggle("Миниатюры файлов", showThumbnails, { showThumbnails = it; saveBool("thumbnails", it) })
             Text("Прозрачность: $glassAlpha%", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = glassAlpha.toFloat(), onValueChange = { glassAlpha = it.toInt() }, valueRange = 20f..100f, onValueChangeFinished = { prefs.edit().putInt("glass_alpha", glassAlpha).apply() })
+            Slider(value = glassAlpha.toFloat(), onValueChange = { onGlassAlpha(it.toInt()) }, valueRange = 20f..100f)
             Text("Размер иконок: $iconSize dp", style = MaterialTheme.typography.bodyMedium)
             Slider(value = iconSize.toFloat(), onValueChange = { onIconSize(it.toInt()) }, valueRange = 20f..48f)
             Text("Акцентный цвет", fontWeight = FontWeight.Medium)
@@ -841,9 +861,9 @@ private fun SettingsScreen(
             Toggle("Счётчик выделения", selectionCount, { selectionCount = it; saveBool("selection_count", it) })
         }
         Section("Навигация, жесты и анимации") {
-            Toggle("Подписи нижней панели", bottomLabels, { bottomLabels = it; saveBool("bottom_labels", it) })
-            Toggle("Компактная нижняя панель", bottomCompact, { bottomCompact = it; saveBool("bottom_compact", it) })
-            Toggle("Анимация вкладок", animateTabs, { animateTabs = it; saveBool("animate_tabs", it) })
+            Toggle("Подписи нижней панели", showBottomLabels, onBottomLabels)
+            Toggle("Компактная нижняя панель", bottomCompact, onBottomCompact)
+            Toggle("Анимация вкладок", animateTabs, onAnimateTabs)
             Toggle("Анимация карточек", animateCards, { animateCards = it; saveBool("animate_cards", it) })
             Toggle("Жесты для быстрых действий", swipeActions, { swipeActions = it; saveBool("swipe_actions", it) })
             Toggle("Выделение долгим нажатием", longPressSelect, { longPressSelect = it; saveBool("long_press_select", it) })
@@ -852,7 +872,7 @@ private fun SettingsScreen(
             Toggle("Показывать приветственный экран", welcome, { welcome = it; saveBool("welcome", it) })
             Toggle("Индикатор заполнения памяти", storageBar, { storageBar = it; saveBool("storage_bar", it) })
             Text("Скорость анимаций: $animationSpeed / 5", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = animationSpeed.toFloat(), onValueChange = { animationSpeed = it.toInt() }, valueRange = 1f..5f, steps = 3, onValueChangeFinished = { prefs.edit().putInt("animation_speed", animationSpeed).apply() })
+            Slider(value = animationSpeed.toFloat(), onValueChange = { onAnimationSpeed(it.toInt()) }, valueRange = 1f..5f, steps = 3)
         }
         Section("Безопасность") {
             Toggle("Подтверждать удаление", confirmDelete, { confirmDelete = it; saveBool("confirm_delete", it) })
