@@ -60,10 +60,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NeoFilesApp() {
     val context = LocalContext.current
-    var dark by remember { mutableStateOf(false) }
+    val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
+    var dark by remember { mutableStateOf(preferences.getBoolean("dark_theme", false)) }
     var accentIndex by remember { mutableIntStateOf(context.getSharedPreferences("neo_files", 0).getInt("accent", 0).coerceIn(0, 7)) }
     val accent = NeoAccents[accentIndex]
-    var systemTheme by remember { mutableStateOf(true) }
+    var systemTheme by remember { mutableStateOf(preferences.getBoolean("system_theme", true)) }
+    var dynamicColor by remember { mutableStateOf(preferences.getBoolean("dynamic_color", false)) }
     var rootDir by remember { mutableStateOf<DocumentFile?>(null) }
     var allFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
     var currentDir by remember { mutableStateOf<DocumentFile?>(null) }
@@ -71,7 +73,6 @@ private fun NeoFilesApp() {
     var libraryFiles by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var activeCategory by remember { mutableStateOf("Все") }
-    val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
     var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", null)?.toSet() ?: emptySet()) }
     var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
     var recentOrder by remember { mutableStateOf(preferences.getString("recent_order", "").orEmpty().split("\n").filter { it.isNotBlank() }) }
@@ -194,10 +195,12 @@ private fun NeoFilesApp() {
         message?.let { snackbarHostState.showSnackbar(it); message = null }
     }
 
-    MaterialTheme(
-        colorScheme = if (isDark) darkColorScheme(primary = accent, secondary = accent.copy(alpha = .8f), surface = Color(0xFF101114))
-        else lightColorScheme(primary = accent, secondary = accent.copy(alpha = .8f), surface = Color(0xFFF6F6F8))
-    ) {
+    val appColors = when {
+        dynamicColor && Build.VERSION.SDK_INT >= 31 -> if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        isDark -> darkColorScheme(primary = accent, secondary = accent.copy(alpha = .82f), surface = Color(0xFF101114), background = Color(0xFF090A0C))
+        else -> lightColorScheme(primary = accent, secondary = accent.copy(alpha = .82f), surface = Color(0xFFF6F6F8), background = Color(0xFFF1F1F4))
+    }
+    MaterialTheme(colorScheme = appColors) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
@@ -411,6 +414,7 @@ private fun NeoFilesApp() {
                     animationSpeed = animationSpeed, onAnimationSpeed = { animationSpeed = it; preferences.edit().putInt("animation_speed", it).apply() },
                     glassAlpha = glassAlpha, onGlassAlpha = { glassAlpha = it; preferences.edit().putInt("glass_alpha", it).apply() },
                     glassEnabled = glassEnabled, onGlassEnabled = { glassEnabled = it; preferences.edit().putBoolean("glass_enabled", it).apply() },
+                    dynamicColor = dynamicColor, onDynamicColor = { dynamicColor = it; preferences.edit().putBoolean("dynamic_color", it).apply() },
                     showHidden = showHidden, onShowHidden = { showHidden = it },
                     sortMode = sortMode, onSort = { sortMode = it },
                     onPinConfigured = { appUnlocked = true }
@@ -934,6 +938,7 @@ private fun SettingsScreen(
     animationSpeed: Int, onAnimationSpeed: (Int) -> Unit,
     glassAlpha: Int, onGlassAlpha: (Int) -> Unit,
     glassEnabled: Boolean, onGlassEnabled: (Boolean) -> Unit,
+    dynamicColor: Boolean, onDynamicColor: (Boolean) -> Unit,
     showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit,
     onPinConfigured: () -> Unit
 ) {
@@ -1044,9 +1049,10 @@ private fun SettingsScreen(
         }
         Section("Тема и оформление") {
             Toggle("Системная тема", systemTheme, { onSystem(true) })
-            Toggle("Тёмная тема", !systemTheme && dark, { onDark(it) })
+            Toggle("Тёмная тема", !systemTheme && dark, { onSystem(false); onDark(it) })
+            Toggle("Dynamic Color Android", dynamicColor, onDynamicColor, "Палитра обоев на Android 12 и новее")
             Toggle("Стеклянные карточки", glassEnabled, onGlassEnabled)
-            Toggle("Размытие стекла (если поддерживается)", blurEnabled, { blurEnabled = it; saveBool("blur_enabled", it) })
+            Toggle("Мягкие стеклянные поверхности", blurEnabled, { blurEnabled = it; saveBool("blur_enabled", it) }, "Полупрозрачность и тонкие контуры; настоящее размытие фона зависит от версии Android")
             Toggle("Динамический контраст", dynamicContrast, { dynamicContrast = it; saveBool("dynamic_contrast", it) })
             Toggle("Точечный декор Nothing", dotPattern, { dotPattern = it; saveBool("dot_pattern", it) })
             Toggle("Миниатюры файлов", showThumbnails, { showThumbnails = it; saveBool("thumbnails", it) })
