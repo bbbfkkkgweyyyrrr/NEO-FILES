@@ -269,6 +269,12 @@ private fun NeoFilesApp() {
                         val ok = if (selectedTab == 6) chosen.all { it.delete() } else chosen.all { moveToNeoTrash(context, rootDir, it, preferences) }
                         selectedUris = emptySet(); refresh(); message = if (ok) { if (selectedTab == 6) "Удалено из корзины навсегда" else "Перемещено в корзину" } else "Не все элементы удалось обработать"
                     },
+                    isTrash = selectedTab == 6,
+                    onRestoreSelected = { selected ->
+                        val chosen = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }
+                        val ok = chosen.all { restoreFromNeoTrash(context, rootDir, it, preferences) }
+                        selectedUris = emptySet(); refresh(); message = if (ok) "Файлы восстановлены в корень выбранной папки" else "Не все файлы удалось восстановить"
+                    },
                     onRename = { file -> renameTarget = file; renameText = file.name.orEmpty() },
                     onDetails = { file -> detailsText = "Имя: ${file.name ?: "—"}\nТип: ${if (file.isDirectory) "Папка" else "Файл"}\nРазмер: ${formatSize(file.length())}\nИзменён: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}" },
                     showHidden = showHidden,
@@ -467,6 +473,7 @@ private fun FilesScreen(
     onTransferSelected: (String) -> Unit,
     onArchiveSelected: (Set<String>) -> Unit,
     onDeleteSelected: (Set<String>) -> Unit,
+    isTrash: Boolean, onRestoreSelected: (Set<String>) -> Unit,
     onRename: (DocumentFile) -> Unit,
     onDetails: (DocumentFile) -> Unit,
     showHidden: Boolean,
@@ -487,6 +494,7 @@ private fun FilesScreen(
                 IconButton(onClick = { onTransferSelected("copy") }) { Icon(Icons.Default.ContentCopy, "Копировать выбранное") }
                 IconButton(onClick = { onTransferSelected("move") }) { Icon(Icons.Default.DriveFileMove, "Переместить выбранное") }
                 IconButton(onClick = { onArchiveSelected(selectedUris) }) { Icon(Icons.Default.FolderZip, "Создать ZIP") }
+                if (isTrash) IconButton(onClick = { onRestoreSelected(selectedUris) }) { Icon(Icons.Default.Restore, "Восстановить выбранное") }
                 IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
                 IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, "Снять выбор") }
             }
@@ -954,6 +962,43 @@ private fun moveToNeoTrash(
     }
     trash.findFile(safeName)?.delete()
     return false
+}
+
+private fun restoreFromNeoTrash(
+    context: android.content.Context,
+    root: DocumentFile?,
+    source: DocumentFile,
+    preferences: android.content.SharedPreferences
+): Boolean {
+    if (root == null) return false
+    val storedName = preferences.getString("trash_name_${source.name}", null)
+    val fallbackName = source.name.orEmpty().substringAfter("_", source.name.orEmpty()).ifBlank { "restored-file" }
+    val wanted = storedName ?: fallbackName
+    val dot = wanted.lastIndexOf('.')
+    val base = if (dot > 0) wanted.substring(0, dot) else wanted
+    val ext = if (dot > 0) wanted.substring(dot) else ""
+    var targetName = wanted
+    var suffix = 1
+    while (root.findFile(targetName) != null && suffix < 1000) {
+        targetName = "$base (restored $suffix)$ext"
+        suffix++
+    }
+    val copied = runCatching {
+        if (source.isDirectory) {
+            val destination = root.createDirectory(targetName) ?: return false
+            source.listFiles().all { child -> copyDocument(context, child, destination) }
+        } else {
+            val destination = root.createFile(source.type ?: "application/octet-stream", targetName) ?: return false
+            context.contentResolver.openInputStream(source.uri)?.use { input ->
+                context.contentResolver.openOutputStream(destination.uri)?.use { output -> input.copyTo(output) } ?: return false
+            } ?: return false
+            true
+        }
+    }.getOrDefault(false)
+    if (!copied) return false
+    if (!source.delete()) return false
+    preferences.edit().remove("trash_name_${source.name}").apply()
+    return true
 }
 
 private fun matchesCategory(file: DocumentFile, category: String): Boolean {
