@@ -43,8 +43,8 @@ private fun NeoFilesApp() {
     val context = LocalContext.current
     var dark by remember { mutableStateOf(false) }
     var systemTheme by remember { mutableStateOf(true) }
-    var rootUri by remember { mutableStateOf<Uri?>(null) }
-    var currentUri by remember { mutableStateOf<Uri?>(null) }
+    var rootDir by remember { mutableStateOf<DocumentFile?>(null) }
+    var currentDir by remember { mutableStateOf<DocumentFile?>(null) }
     var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var grid by remember { mutableStateOf(false) }
@@ -61,18 +61,18 @@ private fun NeoFilesApp() {
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
-            rootUri = uri
-            currentUri = uri
+            val selected = DocumentFile.fromTreeUri(context, uri)
+            rootDir = selected
+            currentDir = selected
         }
     }
 
     fun refresh() {
-        val uri = currentUri ?: return
-        val dir = DocumentFile.fromTreeUri(context, uri)
-        entries = dir?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" })).orEmpty()
+        val dir = currentDir ?: return
+        entries = dir.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" }))
     }
 
-    LaunchedEffect(currentUri) { refresh() }
+    LaunchedEffect(currentDir) { refresh() }
 
     MaterialTheme(
         colorScheme = if (isDark) darkColorScheme(primary = NeoRed, secondary = Color(0xFFFF8A80))
@@ -97,9 +97,9 @@ private fun NeoFilesApp() {
             when (selectedTab) {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
-                    hasFolder = rootUri != null,
+                    hasFolder = rootDir != null,
                     fileCount = entries.size,
-                    onBrowse = { selectedTab = 1; if (rootUri == null) treePicker.launch(null) }
+                    onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) }
                 )
                 1 -> FilesScreen(
                     modifier = Modifier.padding(padding),
@@ -108,10 +108,10 @@ private fun NeoFilesApp() {
                     onQuery = { query = it },
                     grid = grid,
                     onGrid = { grid = !grid },
-                    hasFolder = currentUri != null,
+                    hasFolder = currentDir != null,
                     onChoose = { treePicker.launch(null) },
                     onOpen = { file ->
-                        if (file.isDirectory) currentUri = file.uri
+                        if (file.isDirectory) currentDir = file
                         else runCatching {
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(file.uri, "*/*")
@@ -133,8 +133,8 @@ private fun NeoFilesApp() {
                         if (file.delete()) { refresh(); message = "Удалено" } else message = "Не удалось удалить"
                     },
                     onBack = {
-                        val parent = currentUri?.let { DocumentFile.fromTreeUri(context, it)?.parentFile }
-                        if (parent != null) currentUri = parent.uri else currentUri = rootUri
+                        val parent = currentDir?.parentFile
+                        currentDir = if (parent != null) parent else rootDir
                     }
                 )
                 else -> SettingsScreen(
@@ -155,7 +155,7 @@ private fun NeoFilesApp() {
                 confirmButton = {
                     TextButton(onClick = {
                         val name = newFolderName.trim()
-                        val dir = currentUri?.let { DocumentFile.fromTreeUri(context, it) }
+                        val dir = currentDir
                         if (name.isNotEmpty() && dir?.createDirectory(name) != null) { refresh(); message = "Папка создана" }
                         else message = "Не удалось создать папку"
                         newFolderName = ""; showCreate = false
