@@ -89,6 +89,9 @@ private fun NeoFilesApp() {
     var appUnlocked by remember { mutableStateOf(!preferences.getBoolean("app_lock", false)) }
     var unlockPin by remember { mutableStateOf("") }
     var unlockError by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(preferences.getBoolean("confirm_delete", true)) }
+    var pendingDeleteUris by remember { mutableStateOf<Set<String>?>(null) }
+    var pendingDeleteFile by remember { mutableStateOf<DocumentFile?>(null) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -280,9 +283,12 @@ private fun NeoFilesApp() {
                         refresh(); selectedUris = emptySet(); message = if (ok) "ZIP-архив создан" else "Не удалось создать архив"
                     },
                     onDeleteSelected = { selected ->
-                        val chosen = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }
-                        val ok = if (selectedTab == 6) chosen.all { it.delete() } else chosen.all { moveToNeoTrash(context, rootDir, it, preferences) }
-                        selectedUris = emptySet(); refresh(); message = if (ok) { if (selectedTab == 6) "Удалено из корзины навсегда" else "Перемещено в корзину" } else "Не все элементы удалось обработать"
+                        if (confirmDelete) pendingDeleteUris = selected
+                        else {
+                            val chosen = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }
+                            val ok = if (selectedTab == 6) chosen.all { it.delete() } else chosen.all { moveToNeoTrash(context, rootDir, it, preferences) }
+                            selectedUris = emptySet(); refresh(); message = if (ok) { if (selectedTab == 6) "Удалено из корзины навсегда" else "Перемещено в корзину" } else "Не все элементы удалось обработать"
+                        }
                     },
                     isTrash = selectedTab == 6,
                     onRestoreSelected = { selected ->
@@ -322,8 +328,11 @@ private fun NeoFilesApp() {
                         }.onFailure { message = "Не удалось поделиться файлом" }
                     },
                     onDelete = { file ->
-                        val ok = if (selectedTab == 6) file.delete() else moveToNeoTrash(context, rootDir, file, preferences)
-                        if (ok) { refresh(); message = if (selectedTab == 6) "Удалено навсегда" else "Перемещено в корзину" } else message = "Не удалось удалить"
+                        if (confirmDelete) pendingDeleteFile = file
+                        else {
+                            val ok = if (selectedTab == 6) file.delete() else moveToNeoTrash(context, rootDir, file, preferences)
+                            if (ok) { refresh(); message = if (selectedTab == 6) "Удалено навсегда" else "Перемещено в корзину" } else message = "Не удалось удалить"
+                        }
                     },
                     onBack = {
                         selectedUris = emptySet()
@@ -350,6 +359,7 @@ private fun NeoFilesApp() {
                     grid = grid, onGrid = { grid = it },
                     iconSize = iconSize, onIconSize = { iconSize = it; preferences.edit().putInt("icon_size", it).apply() },
                     monochromeIcons = monochromeIcons, onMonochromeIcons = { monochromeIcons = it; preferences.edit().putBoolean("monochrome_icons", it).apply() },
+                    confirmDelete = confirmDelete, onConfirmDelete = { confirmDelete = it; preferences.edit().putBoolean("confirm_delete", it).apply() },
                     showBottomLabels = showBottomLabels, onBottomLabels = { showBottomLabels = it; preferences.edit().putBoolean("bottom_labels", it).apply() },
                     bottomCompact = bottomCompact, onBottomCompact = { bottomCompact = it; preferences.edit().putBoolean("bottom_compact", it).apply() },
                     animateTabs = animateTabs, onAnimateTabs = { animateTabs = it; preferences.edit().putBoolean("animate_tabs", it).apply() },
@@ -403,6 +413,29 @@ private fun NeoFilesApp() {
                 title = { Text("Сведения") },
                 text = { Text(detail) },
                 confirmButton = { TextButton(onClick = { detailsText = null }) { Text("Закрыть") } }
+            )
+        }
+
+        if (pendingDeleteUris != null || pendingDeleteFile != null) {
+            AlertDialog(
+                onDismissRequest = { pendingDeleteUris = null; pendingDeleteFile = null },
+                title = { Text(if (selectedTab == 6) "Удалить навсегда?" else "Переместить в корзину?") },
+                text = { Text(if (selectedTab == 6) "Эти элементы будут удалены без возможности восстановления." else "Элементы можно будет восстановить из корзины.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val batch = pendingDeleteUris
+                        val single = pendingDeleteFile
+                        val ok = if (batch != null) {
+                            val chosen = batch.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }
+                            if (selectedTab == 6) chosen.all { it.delete() } else chosen.all { moveToNeoTrash(context, rootDir, it, preferences) }
+                        } else if (single != null) {
+                            if (selectedTab == 6) single.delete() else moveToNeoTrash(context, rootDir, single, preferences)
+                        } else false
+                        pendingDeleteUris = null; pendingDeleteFile = null; selectedUris = emptySet(); refresh()
+                        message = if (ok) { if (selectedTab == 6) "Удалено навсегда" else "Перемещено в корзину" } else "Не удалось обработать все элементы"
+                    }) { Text("Продолжить") }
+                },
+                dismissButton = { TextButton(onClick = { pendingDeleteUris = null; pendingDeleteFile = null }) { Text("Отмена") } }
             )
         }
 
@@ -715,6 +748,7 @@ private fun SettingsScreen(
     accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
     iconSize: Int, onIconSize: (Int) -> Unit,
     monochromeIcons: Boolean, onMonochromeIcons: (Boolean) -> Unit,
+    confirmDelete: Boolean, onConfirmDelete: (Boolean) -> Unit,
     showBottomLabels: Boolean, onBottomLabels: (Boolean) -> Unit,
     bottomCompact: Boolean, onBottomCompact: (Boolean) -> Unit,
     animateTabs: Boolean, onAnimateTabs: (Boolean) -> Unit,
@@ -733,7 +767,6 @@ private fun SettingsScreen(
     var showBreadcrumbs by remember { mutableStateOf(prefs.getBoolean("breadcrumbs", true)) }
     var showThumbnails by remember { mutableStateOf(prefs.getBoolean("thumbnails", true)) }
     var foldersFirst by remember { mutableStateOf(prefs.getBoolean("folders_first", true)) }
-    var confirmDelete by remember { mutableStateOf(prefs.getBoolean("confirm_delete", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var animateCards by remember { mutableStateOf(prefs.getBoolean("animate_cards", true)) }
     var blurEnabled by remember { mutableStateOf(prefs.getBoolean("blur_enabled", true)) }
@@ -886,7 +919,7 @@ private fun SettingsScreen(
             Slider(value = animationSpeed.toFloat(), onValueChange = { onAnimationSpeed(it.toInt()) }, valueRange = 1f..5f, steps = 3)
         }
         Section("Безопасность") {
-            Toggle("Подтверждать удаление", confirmDelete, { confirmDelete = it; saveBool("confirm_delete", it) })
+            Toggle("Подтверждать удаление", confirmDelete, onConfirmDelete)
             Toggle("Блокировка приложения PIN-кодом", lockEnabled, { enable ->
                 if (enable && !prefs.contains("pin_hash")) { lockDialog = true } else { lockEnabled = enable; saveBool("app_lock", enable) }
             }, "PIN хранится в виде SHA-256 хеша на устройстве")
