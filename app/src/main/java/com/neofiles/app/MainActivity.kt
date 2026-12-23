@@ -209,7 +209,40 @@ private fun NeoFilesApp() {
             }
         }
 
-        if (renameTarget != null) {\n            AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Переименовать") }, text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("Новое имя") }) }, confirmButton = { TextButton(onClick = { val target = renameTarget; val ok = target?.renameTo(renameText.trim()) == true; renameTarget = null; refresh(); message = if (ok) "Переименовано" else "Не удалось переименовать" }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } })\n        }\n        detailsText?.let { detail -> AlertDialog(onDismissRequest = { detailsText = null }, title = { Text("Сведения") }, text = { Text(detail) }, confirmButton = { TextButton(onClick = { detailsText = null }) { Text("Закрыть") } }) }\n\n        if (showCreate) {
+        if (renameTarget != null) {
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                title = { Text("Переименовать") },
+                text = {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        label = { Text("Новое имя") }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val target = renameTarget
+                        val newName = renameText.trim()
+                        val ok = newName.isNotEmpty() && target?.renameTo(newName) == true
+                        renameTarget = null
+                        refresh()
+                        message = if (ok) "Переименовано" else "Не удалось переименовать"
+                    }) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } }
+            )
+        }
+        detailsText?.let { detail ->
+            AlertDialog(
+                onDismissRequest = { detailsText = null },
+                title = { Text("Сведения") },
+                text = { Text(detail) },
+                confirmButton = { TextButton(onClick = { detailsText = null }) { Text("Закрыть") } }
+            )
+        }
+
             AlertDialog(
                 onDismissRequest = { showCreate = false },
                 title = { Text("Новая папка") },
