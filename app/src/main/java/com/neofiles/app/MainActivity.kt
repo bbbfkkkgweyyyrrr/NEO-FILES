@@ -535,7 +535,7 @@ private fun FilesScreen(
             ) {
                 gridItems(entries, key = { it.uri.toString() }) { file ->
                     FileGridItem(
-                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize, iconSize = iconSize,
+                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize,
                         onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
                         favorite = file.uri.toString() in favoriteUris,
                         onToggleFavorite = { onToggleFavorite(file) },
@@ -548,7 +548,7 @@ private fun FilesScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
                 items(entries, key = { it.uri.toString() }) { file ->
                     FileRow(
-                        file = file, selected = file.uri.toString() in selectedUris,
+                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize,
                         onToggleSelect = { onToggleSelect(file) }, favorite = file.uri.toString() in favoriteUris,
                         onToggleFavorite = { onToggleFavorite(file) }, onOpen = { onOpen(file) },
                         onShare = { onShare(file) }, onDelete = { onDelete(file) },
@@ -596,7 +596,7 @@ private fun FileGridItem(
 
 @Composable
 private fun FileRow(
-    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int,
     favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
