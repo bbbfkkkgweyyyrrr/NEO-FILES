@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,6 +72,7 @@ private fun NeoFilesApp() {
     val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
     var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", null)?.toSet() ?: emptySet()) }
     var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
+    var recentOrder by remember { mutableStateOf(preferences.getString("recent_order", "").orEmpty().split("\n").filter { it.isNotBlank() }) }
     var grid by remember { mutableStateOf(false) }
     var iconSize by remember { mutableIntStateOf(preferences.getInt("icon_size", 28).coerceIn(20, 48)) }
     var monochromeIcons by remember { mutableStateOf(preferences.getBoolean("monochrome_icons", false)) }
@@ -258,14 +260,16 @@ private fun NeoFilesApp() {
                     modifier = Modifier.padding(padding),
                     hasFolder = rootDir != null,
                     fileCount = libraryFiles.size,
-                    recentFiles = libraryFiles.filter { it.uri.toString() in recentUris }.sortedByDescending { it.lastModified() }.take(6),
+                    recentFiles = recentOrder.mapNotNull { uri -> libraryFiles.firstOrNull { it.uri.toString() == uri } }.take(6),
                     favoriteFiles = libraryFiles.filter { it.uri.toString() in favoriteUris }.take(6),
                     onOpenFile = { file ->
                         runCatching {
                             val mime = file.type ?: "*/*"
                             context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
-                            val updated = (listOf(file.uri.toString()) + recentUris.filterNot { it == file.uri.toString() }).take(40).toSet()
-                            recentUris = updated; preferences.edit().putStringSet("recent", updated).apply()
+                            val ordered = (listOf(file.uri.toString()) + recentOrder.filterNot { it == file.uri.toString() }).take(40)
+                            recentOrder = ordered
+                            val updated = ordered.toSet()
+                            recentUris = updated; preferences.edit().putStringSet("recent", updated).putString("recent_order", ordered.joinToString("\n")).apply()
                         }.onFailure { message = "Не удалось открыть файл" }
                     },
                     onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) },
@@ -525,7 +529,7 @@ private fun HomeScreen(
     recentFiles: List<DocumentFile>, favoriteFiles: List<DocumentFile>,
     onOpenFile: (DocumentFile) -> Unit, onBrowse: () -> Unit, onCategory: (String) -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("NEO FILES", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
