@@ -206,7 +206,7 @@ private fun NeoFilesApp() {
                     onOpen = { file ->
                         if (file.isDirectory) { selectedUris = emptySet(); currentDir = file }
                         else runCatching {
-                            val updatedRecent = (recentUris + file.uri.toString()).takeLast(40).toSet()
+                            val updatedRecent = (listOf(file.uri.toString()) + recentUris.filterNot { it == file.uri.toString() }).take(40).toSet()
                             recentUris = updatedRecent
                             preferences.edit().putStringSet("recent", updatedRecent).apply()
                             val intent = Intent(Intent.ACTION_VIEW).apply {
