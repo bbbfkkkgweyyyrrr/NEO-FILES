@@ -139,7 +139,7 @@ private fun NeoFilesApp() {
             }
             val selected = DocumentFile.fromTreeUri(context, uri)
             rootDir = selected
-            currentDir = if (selectedTab == 6) (selected.findFile(".NEO_TRASH") ?: selected.createDirectory(".NEO_TRASH")) else selected
+            currentDir = if (selectedTab == 6 && selected != null) (selected.findFile(".NEO_TRASH") ?: selected.createDirectory(".NEO_TRASH")) else selected
             if (selectedTab == 6) activeCategory = "Корзина"
         }
     }
