@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -191,7 +192,7 @@ private fun NeoFilesApp() {
                             val active = selectedTab == index
                             Surface(onClick = {
                                 selectedTab = index
-                                activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; else -> "Все" }
+                                activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; 6 -> "Корзина"; else -> "Все" }
                                 if (index in 1..6 && rootDir == null) treePicker.launch(null)
                             }, shape = RoundedCornerShape(18.dp), color = if (active) accent.copy(alpha = .16f) else Color.Transparent,
                                 border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f)) else null) {
@@ -721,6 +722,7 @@ private fun matchesCategory(file: DocumentFile, category: String): Boolean {
     return when (category) {
         "Изображения" -> mime.startsWith("image/")
         "Загрузки" -> file.uri.toString().contains("/Download", true) || file.name.orEmpty().contains("download", true)
+        "Корзина" -> false
         "Видео" -> mime.startsWith("video/")
         "Музыка" -> mime.startsWith("audio/")
         "Документы" -> mime.contains("pdf") || mime.startsWith("text/") ||
