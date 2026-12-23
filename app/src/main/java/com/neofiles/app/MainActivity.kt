@@ -230,18 +230,56 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
 
 @Composable
 private fun FilesScreen(
-    modifier: Modifier, entries: List<DocumentFile>, query: String, onQuery: (String) -> Unit,
-    grid: Boolean, onGrid: () -> Unit, hasFolder: Boolean, onChoose: () -> Unit,
-    onOpen: (DocumentFile) -> Unit, onShare: (DocumentFile) -> Unit,
-    onDelete: (DocumentFile) -> Unit, onBack: () -> Unit
+    modifier: Modifier,
+    entries: List<DocumentFile>,
+    query: String,
+    onQuery: (String) -> Unit,
+    grid: Boolean,
+    onGrid: () -> Unit,
+    hasFolder: Boolean,
+    onChoose: () -> Unit,
+    selectedUris: Set<String>,
+    onToggleSelect: (DocumentFile) -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: (Set<String>) -> Unit,
+    onRename: (DocumentFile) -> Unit,
+    onDetails: (DocumentFile) -> Unit,
+    showHidden: Boolean,
+    onShowHidden: (Boolean) -> Unit,
+    sortMode: String,
+    onSort: (String) -> Unit,
+    onOpen: (DocumentFile) -> Unit,
+    onShare: (DocumentFile) -> Unit,
+    onDelete: (DocumentFile) -> Unit,
+    onBack: () -> Unit
 ) {
+    var showSort by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Файлы", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (selectedUris.isNotEmpty()) {
+                Text("${selectedUris.size}", color = NeoRed)
+                IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
+                IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, "Снять выбор") }
+            }
             IconButton(onClick = onBack, enabled = hasFolder) { Icon(Icons.Default.ArrowUpward, "Назад") }
+            Box {
+                IconButton(onClick = { showSort = true }) { Icon(Icons.Default.Sort, "Сортировка") }
+                DropdownMenu(expanded = showSort, onDismissRequest = { showSort = false }) {
+                    listOf("Имя", "Размер", "Сначала файлы", "Сначала папки").forEach { mode ->
+                        DropdownMenuItem(text = { Text(mode) }, onClick = { onSort(mode); showSort = false })
+                    }
+                }
+            }
+            IconButton(onClick = { onShowHidden(!showHidden) }) {
+                Icon(if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Скрытые файлы")
+            }
             IconButton(onClick = onGrid) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Вид") }
         }
-        OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск файлов") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+        OutlinedTextField(
+            value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Поиск файлов") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true
+        )
         Spacer(Modifier.height(12.dp))
         if (!hasFolder) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -252,19 +290,34 @@ private fun FilesScreen(
                 }
             }
         } else if (entries.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (query.isBlank()) "Папка пуста" else "Ничего не найдено") }
-        } else {
-            if (grid) {
-                LazyVerticalGrid(columns = GridCells.Adaptive(140.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
-                    gridItems(entries, key = { it.uri.toString() }) { file ->
-                        FileGridItem(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
-                    }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (query.isBlank()) "Папка пуста" else "Ничего не найдено")
+            }
+        } else if (grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(140.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 90.dp)
+            ) {
+                gridItems(entries, key = { it.uri.toString() }) { file ->
+                    FileGridItem(
+                        file = file, selected = file.uri.toString() in selectedUris,
+                        onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
+                        onShare = { onShare(file) }, onDelete = { onDelete(file) },
+                        onRename = { onRename(file) }, onDetails = { onDetails(file) }
+                    )
                 }
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
-                    items(entries, key = { it.uri.toString() }) { file ->
-                        FileRow(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
-                    }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                items(entries, key = { it.uri.toString() }) { file ->
+                    FileRow(
+                        file = file, selected = file.uri.toString() in selectedUris,
+                        onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
+                        onShare = { onShare(file) }, onDelete = { onDelete(file) },
+                        onRename = { onRename(file) }, onDetails = { onDetails(file) }
+                    )
                 }
             }
         }
@@ -272,42 +325,63 @@ private fun FilesScreen(
 }
 
 @Composable
-private fun FileGridItem(file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onRename: () -> Unit, onDetails: () -> Unit) {
+private fun FileGridItem(
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
+    onRename: () -> Unit, onDetails: () -> Unit
+) {
     var menu by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = NeoRed, modifier = Modifier.size(32.dp))
+                Icon(
+                    if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                    null, tint = NeoRed, modifier = Modifier.size(30.dp)
+                )
                 Spacer(Modifier.weight(1f))
+                Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
+                        DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() })
                         DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() })
                         DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() })
                     }
                 }
             }
-            Text(file.name ?: "Без названия", fontWeight = FontWeight.Medium, maxLines = 2, minLines = 2)
+            Text(file.name ?: "Без названия", fontWeight = FontWeight.Medium, maxLines = 2, minLines = 2, modifier = Modifier.clickable(onClick = onOpen))
             Text(if (file.isDirectory) "Папка" else formatSize(file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun FileRow(file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onRename: () -> Unit, onDetails: () -> Unit) {
+private fun FileRow(
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
+    onRename: () -> Unit, onDetails: () -> Unit
+) {
     var menu by remember { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
+            Icon(
+                if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                null, tint = if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
                 Text(file.name ?: "Без названия", fontWeight = FontWeight.Medium, maxLines = 1)
                 Text(if (file.isDirectory) "Папка" else formatSize(file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() }, leadingIcon = { Icon(Icons.Default.Edit, null) })\n                    DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() }, leadingIcon = { Icon(Icons.Default.Info, null) })\n                    DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                    DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() }, leadingIcon = { Icon(Icons.Default.Edit, null) })
+                    DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() }, leadingIcon = { Icon(Icons.Default.Info, null) })
+                    DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
                     DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
                 }
             }
