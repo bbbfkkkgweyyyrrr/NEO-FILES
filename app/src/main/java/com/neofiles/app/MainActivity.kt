@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -590,7 +592,7 @@ private fun LibraryScreen(
                 gridItems(files, key = { it.uri.toString() }) { file ->
                     Card(Modifier.fillMaxWidth().clickable { onOpen(file) }, shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(libraryIcon(file), null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                            FileThumbnail(file, 112.dp, 96.dp)
                             Text(file.name ?: "Без названия", maxLines = 2, style = MaterialTheme.typography.bodyMedium)
                             Text(formatSize(file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -606,10 +608,44 @@ private fun LibraryScreen(
 }
 
 @Composable
+private fun FileThumbnail(file: DocumentFile, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
+    val context = LocalContext.current
+    val mime = file.type.orEmpty()
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, file.uri) {
+        value = if (Build.VERSION.SDK_INT >= 29 && (mime.startsWith("image/") || mime.startsWith("video/"))) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.loadThumbnail(
+                        file.uri,
+                        android.util.Size(360, 360),
+                        android.os.CancellationSignal()
+                    )
+                }.getOrNull()
+            }
+        } else null
+    }
+    if (bitmap != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = file.name,
+            modifier = Modifier.size(width, height),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Icon(
+            libraryIcon(file),
+            contentDescription = null,
+            modifier = Modifier.size(minOf(width, height)),
+            tint = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
 private fun LibraryFileRow(file: DocumentFile, onOpen: (DocumentFile) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onOpen(file) }.padding(vertical = 9.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(libraryIcon(file), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+        FileThumbnail(file, 48.dp, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(file.name ?: "Без названия", maxLines = 1, fontWeight = FontWeight.Medium)
