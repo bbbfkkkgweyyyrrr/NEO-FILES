@@ -361,7 +361,12 @@ private fun FilesScreen(
             value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Поиск файлов") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true
         )
-        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Все", "Изображения", "Видео", "Музыка", "Документы", "Папки").forEach { item ->
+                FilterChip(selected = category == item, onClick = { onCategory(item) }, label = { Text(item) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (!hasFolder) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
