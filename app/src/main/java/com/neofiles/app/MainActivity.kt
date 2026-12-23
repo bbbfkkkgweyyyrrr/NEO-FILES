@@ -14,6 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +55,7 @@ private fun NeoFilesApp() {
     var newFolderName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val isDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -74,11 +78,16 @@ private fun NeoFilesApp() {
 
     LaunchedEffect(currentDir) { refresh() }
 
+    LaunchedEffect(message) {
+        message?.let { snackbarHostState.showSnackbar(it); message = null }
+    }
+
     MaterialTheme(
         colorScheme = if (isDark) darkColorScheme(primary = NeoRed, secondary = Color(0xFFFF8A80))
         else lightColorScheme(primary = NeoRed, secondary = Color(0xFFB3261E))
     ) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
@@ -87,7 +96,7 @@ private fun NeoFilesApp() {
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 1 && currentUri != null) {
+                if (selectedTab == 1 && currentDir != null) {
                     FloatingActionButton(onClick = { showCreate = true }, containerColor = NeoRed, contentColor = Color.White) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "Создать папку")
                     }
@@ -164,10 +173,6 @@ private fun NeoFilesApp() {
                 dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Отмена") } }
             )
         }
-        message?.let {
-            LaunchedEffect(it) { kotlinx.coroutines.delay(2200); message = null }
-            SnackbarHost(hostState = remember { SnackbarHostState() }, modifier = Modifier.padding(12.dp)) { }
-        }
     }
 }
 
@@ -230,11 +235,41 @@ private fun FilesScreen(
         } else if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (query.isBlank()) "Папка пуста" else "Ничего не найдено") }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
-                items(entries, key = { it.uri.toString() }) { file ->
-                    FileRow(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
+            if (grid) {
+                LazyVerticalGrid(columns = GridCells.Adaptive(140.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                    gridItems(entries, key = { it.uri.toString() }) { file ->
+                        FileGridItem(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
+                    }
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                    items(entries, key = { it.uri.toString() }) { file ->
+                        FileRow(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FileGridItem(file: DocumentFile, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Card(shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = NeoRed, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() })
+                        DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() })
+                    }
+                }
+            }
+            Text(file.name ?: "Без названия", fontWeight = FontWeight.Medium, maxLines = 2, minLines = 2)
+            Text(if (file.isDirectory) "Папка" else formatSize(file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
