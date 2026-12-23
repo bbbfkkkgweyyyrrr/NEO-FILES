@@ -635,7 +635,17 @@ private fun matchesCategory(file: DocumentFile, category: String): Boolean {
     }
 }
 
+private fun isSameOrDescendant(destination: DocumentFile, source: DocumentFile): Boolean {
+    var current: DocumentFile? = destination
+    repeat(512) {
+        if (current?.uri == source.uri) return true
+        current = current?.parentFile ?: return false
+    }
+    return false
+}
+
 private fun copyDocument(context: android.content.Context, source: DocumentFile, destination: DocumentFile): Boolean {
+    if (source.isDirectory && isSameOrDescendant(destination, source)) return false
     return runCatching {
         if (source.isDirectory) {
             val newDirectory = destination.createDirectory(source.name ?: "Folder") ?: return false
