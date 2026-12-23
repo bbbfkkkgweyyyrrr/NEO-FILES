@@ -78,6 +78,9 @@ private fun NeoFilesApp() {
     var scanningStorage by remember { mutableStateOf(false) }
     var scanVersion by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var appUnlocked by remember { mutableStateOf(!preferences.getBoolean("app_lock", false)) }
+    var unlockPin by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -191,7 +194,15 @@ private fun NeoFilesApp() {
                             Surface(onClick = {
                                 selectedTab = index
                                 activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; 6 -> "Корзина"; else -> "Все" }
-                                if (index in 1..6 && rootDir == null) treePicker.launch(null)
+                                if (index == 6) {
+                                    val root = rootDir
+                                    if (root == null) treePicker.launch(null)
+                                    else {
+                                        val trash = root.findFile(".NEO_TRASH") ?: root.createDirectory(".NEO_TRASH")
+                                        currentDir = trash
+                                        activeCategory = "Корзина"
+                                    }
+                                } else if (index in 1..5 && rootDir == null) treePicker.launch(null)
                             }, shape = RoundedCornerShape(18.dp), color = if (active) accent.copy(alpha = .16f) else Color.Transparent,
                                 border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f)) else null) {
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +234,7 @@ private fun NeoFilesApp() {
                 )
                 in 1..6 -> FilesScreen(
                     modifier = Modifier.padding(padding),
-                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && when (activeCategory) { "Избранное" -> it.uri.toString() in favoriteUris; "Недавние" -> it.uri.toString() in recentUris; else -> matchesCategory(it, activeCategory) } }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
+                    entries = entries.filter { (selectedTab == 6 || showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && when (activeCategory) { "Избранное" -> it.uri.toString() in favoriteUris; "Недавние" -> it.uri.toString() in recentUris; "Корзина" -> selectedTab == 6; else -> matchesCategory(it, activeCategory) } }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
                     onQuery = { query = it },
                     category = activeCategory,
@@ -248,8 +259,9 @@ private fun NeoFilesApp() {
                         refresh(); selectedUris = emptySet(); message = if (ok) "ZIP-архив создан" else "Не удалось создать архив"
                     },
                     onDeleteSelected = { selected ->
-                        val ok = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }.all { it.delete() }
-                        selectedUris = emptySet(); refresh(); message = if (ok) "Выбранное удалено" else "Некоторые элементы не удалось удалить"
+                        val chosen = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }
+                        val ok = if (selectedTab == 6) chosen.all { it.delete() } else chosen.all { moveToNeoTrash(context, rootDir, it, preferences) }
+                        selectedUris = emptySet(); refresh(); message = if (ok) { if (selectedTab == 6) "Удалено из корзины навсегда" else "Перемещено в корзину" } else "Не все элементы удалось обработать"
                     },
                     onRename = { file -> renameTarget = file; renameText = file.name.orEmpty() },
                     onDetails = { file -> detailsText = "Имя: ${file.name ?: "—"}\nТип: ${if (file.isDirectory) "Папка" else "Файл"}\nРазмер: ${formatSize(file.length())}\nИзменён: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}" },
@@ -282,7 +294,8 @@ private fun NeoFilesApp() {
                         }.onFailure { message = "Не удалось поделиться файлом" }
                     },
                     onDelete = { file ->
-                        if (file.delete()) { refresh(); message = "Удалено" } else message = "Не удалось удалить"
+                        val ok = if (selectedTab == 6) file.delete() else moveToNeoTrash(context, rootDir, file, preferences)
+                        if (ok) { refresh(); message = if (selectedTab == 6) "Удалено навсегда" else "Перемещено в корзину" } else message = "Не удалось удалить"
                     },
                     onBack = {
                         val parent = currentDir?.parentFile
@@ -301,7 +314,8 @@ private fun NeoFilesApp() {
                     onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() },
                     grid = grid, onGrid = { grid = it },
                     showHidden = showHidden, onShowHidden = { showHidden = it },
-                    sortMode = sortMode, onSort = { sortMode = it }
+                    sortMode = sortMode, onSort = { sortMode = it },
+                    onPinConfigured = { appUnlocked = true }
                 )
                 else -> StorageScreen(
                     modifier = Modifier.padding(padding),
@@ -346,6 +360,29 @@ private fun NeoFilesApp() {
                 title = { Text("Сведения") },
                 text = { Text(detail) },
                 confirmButton = { TextButton(onClick = { detailsText = null }) { Text("Закрыть") } }
+            )
+        }
+
+        if (!appUnlocked) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("NEO FILES заблокирован") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Введите PIN-код приложения.")
+                        OutlinedTextField(value = unlockPin, onValueChange = { unlockPin = it.filter(Char::isDigit).take(8) }, label = { Text("PIN-код") }, singleLine = true)
+                        unlockError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val salt = preferences.getString("pin_salt", "").orEmpty()
+                        val expected = preferences.getString("pin_hash", "").orEmpty()
+                        val actual = java.security.MessageDigest.getInstance("SHA-256").digest((salt + unlockPin).toByteArray()).joinToString("") { "%02x".format(it) }
+                        if (expected.isNotEmpty() && actual == expected) { appUnlocked = true; unlockPin = ""; unlockError = null }
+                        else { unlockPin = ""; unlockError = "Неверный PIN-код" }
+                    }) { Text("Разблокировать") }
+                }
             )
         }
 
@@ -631,7 +668,8 @@ private fun SettingsScreen(
     modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean,
     onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit,
     accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
-    showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit
+    showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit,
+    onPinConfigured: () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
@@ -836,7 +874,7 @@ private fun SettingsScreen(
                         val salt = java.util.UUID.randomUUID().toString()
                         val digest = java.security.MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
                         prefs.edit().putString("pin_salt", salt).putString("pin_hash", digest).putBoolean("app_lock", true).apply()
-                        lockEnabled = true; lockDialog = false; pin = ""; pinAgain = ""; pinError = null
+                        lockEnabled = true; lockDialog = false; pin = ""; pinAgain = ""; pinError = null; onPinConfigured()
                     }
                 }) { Text("Сохранить") }
             },
@@ -876,6 +914,38 @@ private fun scanStorage(root: DocumentFile): StorageStats {
     }
     visit(root)
     return StorageStats(files, folders, bytes, largest.sortedByDescending { it.second }.take(10))
+}
+
+private fun moveToNeoTrash(
+    context: android.content.Context,
+    root: DocumentFile?,
+    source: DocumentFile,
+    preferences: android.content.SharedPreferences
+): Boolean {
+    if (root == null) return false
+    val trash = root.findFile(".NEO_TRASH") ?: root.createDirectory(".NEO_TRASH") ?: return false
+    val originalName = source.name ?: "file"
+    val safeName = "${System.currentTimeMillis()}_${originalName}"
+    val copied = runCatching {
+        if (source.isDirectory) {
+            val destination = trash.createDirectory(safeName) ?: return false
+            source.listFiles().all { child -> copyDocument(context, child, destination) }
+        } else {
+            val destination = trash.createFile(source.type ?: "application/octet-stream", safeName) ?: return false
+            context.contentResolver.openInputStream(source.uri)?.use { input ->
+                context.contentResolver.openOutputStream(destination.uri)?.use { output -> input.copyTo(output) } ?: return false
+            } ?: return false
+            true
+        }
+    }.getOrDefault(false)
+    if (!copied) return false
+    val removed = source.delete()
+    if (removed) {
+        preferences.edit().putString("trash_name_${safeName}", originalName).apply()
+        return true
+    }
+    trash.findFile(safeName)?.delete()
+    return false
 }
 
 private fun matchesCategory(file: DocumentFile, category: String): Boolean {
