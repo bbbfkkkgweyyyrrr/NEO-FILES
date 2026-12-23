@@ -1,0 +1,297 @@
+package com.neofiles.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
+import java.util.Locale
+
+private val NeoRed = Color(0xFFE53935)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NeoFilesApp() }
+    }
+}
+
+@Composable
+private fun NeoFilesApp() {
+    val context = LocalContext.current
+    var dark by remember { mutableStateOf(false) }
+    var systemTheme by remember { mutableStateOf(true) }
+    var rootUri by remember { mutableStateOf<Uri?>(null) }
+    var currentUri by remember { mutableStateOf<Uri?>(null) }
+    var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var grid by remember { mutableStateOf(false) }
+    var showCreate by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val isDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
+    val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            rootUri = uri
+            currentUri = uri
+        }
+    }
+
+    fun refresh() {
+        val uri = currentUri ?: return
+        val dir = DocumentFile.fromTreeUri(context, uri)
+        entries = dir?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" })).orEmpty()
+    }
+
+    LaunchedEffect(currentUri) { refresh() }
+
+    MaterialTheme(
+        colorScheme = if (isDark) darkColorScheme(primary = NeoRed, secondary = Color(0xFFFF8A80))
+        else lightColorScheme(primary = NeoRed, secondary = Color(0xFFB3261E))
+    ) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text("Файлы") })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+                }
+            },
+            floatingActionButton = {
+                if (selectedTab == 1 && currentUri != null) {
+                    FloatingActionButton(onClick = { showCreate = true }, containerColor = NeoRed, contentColor = Color.White) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = "Создать папку")
+                    }
+                }
+            }
+        ) { padding ->
+            when (selectedTab) {
+                0 -> HomeScreen(
+                    modifier = Modifier.padding(padding),
+                    hasFolder = rootUri != null,
+                    fileCount = entries.size,
+                    onBrowse = { selectedTab = 1; if (rootUri == null) treePicker.launch(null) }
+                )
+                1 -> FilesScreen(
+                    modifier = Modifier.padding(padding),
+                    entries = entries.filter { it.name.orEmpty().contains(query, true) },
+                    query = query,
+                    onQuery = { query = it },
+                    grid = grid,
+                    onGrid = { grid = !grid },
+                    hasFolder = currentUri != null,
+                    onChoose = { treePicker.launch(null) },
+                    onOpen = { file ->
+                        if (file.isDirectory) currentUri = file.uri
+                        else runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(file.uri, "*/*")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(intent)
+                        }.onFailure { message = "Не удалось открыть файл" }
+                    },
+                    onShare = { file ->
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "*/*"; putExtra(Intent.EXTRA_STREAM, file.uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Поделиться файлом"))
+                        }.onFailure { message = "Не удалось поделиться файлом" }
+                    },
+                    onDelete = { file ->
+                        if (file.delete()) { refresh(); message = "Удалено" } else message = "Не удалось удалить"
+                    },
+                    onBack = {
+                        val parent = currentUri?.let { DocumentFile.fromTreeUri(context, it)?.parentFile }
+                        if (parent != null) currentUri = parent.uri else currentUri = rootUri
+                    }
+                )
+                else -> SettingsScreen(
+                    modifier = Modifier.padding(padding),
+                    dark = dark,
+                    systemTheme = systemTheme,
+                    onDark = { dark = it; systemTheme = false },
+                    onSystem = { systemTheme = it }
+                )
+            }
+        }
+
+        if (showCreate) {
+            AlertDialog(
+                onDismissRequest = { showCreate = false },
+                title = { Text("Новая папка") },
+                text = { OutlinedTextField(value = newFolderName, onValueChange = { newFolderName = it }, label = { Text("Название") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val name = newFolderName.trim()
+                        val dir = currentUri?.let { DocumentFile.fromTreeUri(context, it) }
+                        if (name.isNotEmpty() && dir?.createDirectory(name) != null) { refresh(); message = "Папка создана" }
+                        else message = "Не удалось создать папку"
+                        newFolderName = ""; showCreate = false
+                    }) { Text("Создать") }
+                },
+                dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Отмена") } }
+            )
+        }
+        message?.let {
+            LaunchedEffect(it) { kotlinx.coroutines.delay(2200); message = null }
+            SnackbarHost(hostState = remember { SnackbarHostState() }, modifier = Modifier.padding(12.dp)) { }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, onBrowse: () -> Unit) {
+    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NEO FILES", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+                Text("Твои файлы. Твой порядок.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = CircleShape, color = NeoRed.copy(alpha = .12f)) {
+                Icon(Icons.Default.FolderOpen, null, tint = NeoRed, modifier = Modifier.padding(14.dp).size(28.dp))
+            }
+        }
+        Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Хранилище", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(if (hasFolder) "Папка подключена • $fileCount элементов" else "Выбери папку, чтобы начать работу", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp))
+                    Text(if (hasFolder) "Открыть файлы" else "Выбрать папку")
+                }
+            }
+        }
+        Text("Быстрый доступ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        listOf("Изображения" to Icons.Default.Image, "Видео" to Icons.Default.VideoLibrary, "Музыка" to Icons.Default.MusicNote, "Документы" to Icons.Default.Description).forEach { (name, icon) ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = NeoRed); Spacer(Modifier.width(14.dp)); Text(name, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilesScreen(
+    modifier: Modifier, entries: List<DocumentFile>, query: String, onQuery: (String) -> Unit,
+    grid: Boolean, onGrid: () -> Unit, hasFolder: Boolean, onChoose: () -> Unit,
+    onOpen: (DocumentFile) -> Unit, onShare: (DocumentFile) -> Unit,
+    onDelete: (DocumentFile) -> Unit, onBack: () -> Unit
+) {
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Файлы", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onBack, enabled = hasFolder) { Icon(Icons.Default.ArrowUpward, "Назад") }
+            IconButton(onClick = onGrid) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Вид") }
+        }
+        OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск файлов") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        if (!hasFolder) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.FolderOpen, null, modifier = Modifier.size(52.dp), tint = NeoRed)
+                    Text("Сначала выбери папку", modifier = Modifier.padding(12.dp))
+                    Button(onClick = onChoose) { Text("Выбрать папку") }
+                }
+            }
+        } else if (entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (query.isBlank()) "Папка пуста" else "Ничего не найдено") }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                items(entries, key = { it.uri.toString() }) { file ->
+                    FileRow(file = file, onOpen = { onOpen(file) }, onShare = { onShare(file) }, onDelete = { onDelete(file) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(file: DocumentFile, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(file.name ?: "Без названия", fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(if (file.isDirectory) "Папка" else formatSize(file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                    DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit) {
+    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Внешний вид", style = MaterialTheme.typography.titleMedium, color = NeoRed)
+        Card {
+            Column {
+                Row(Modifier.fillMaxWidth().clickable { onSystem(true) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Системная тема", Modifier.weight(1f)); RadioButton(selected = systemTheme, onClick = { onSystem(true) })
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().clickable { onDark(false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Светлая", Modifier.weight(1f)); RadioButton(selected = !systemTheme && !dark, onClick = { onDark(false) })
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().clickable { onDark(true) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Тёмная", Modifier.weight(1f)); RadioButton(selected = !systemTheme && dark, onClick = { onDark(true) })
+                }
+            }
+        }
+        Text("О приложении", style = MaterialTheme.typography.titleMedium, color = NeoRed)
+        ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
+        Text("Доступ к файлам предоставляется только для папок, которые ты выбрал через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes Б"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format(Locale.getDefault(), "%.1f КБ", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format(Locale.getDefault(), "%.1f МБ", mb)
+    return String.format(Locale.getDefault(), "%.2f ГБ", mb / 1024.0)
+}
