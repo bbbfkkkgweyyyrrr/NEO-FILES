@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private val NeoRed = Color(0xFFE53935)
 
@@ -61,6 +63,8 @@ private fun NeoFilesApp() {
     var showHidden by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
     var detailsText by remember { mutableStateOf<String?>(null) }
+    var transferItems by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var transferOperation by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val isDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
@@ -75,6 +79,29 @@ private fun NeoFilesApp() {
             rootDir = selected
             currentDir = selected
         }
+    }
+
+    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            val destination = DocumentFile.fromTreeUri(context, uri)
+            val operation = transferOperation
+            val results = if (destination != null) transferItems.map { source ->
+                val copied = copyDocument(context, source, destination)
+                if (copied && operation == "move") source.delete() else copied
+            } else emptyList()
+            selectedUris = emptySet()
+            refresh()
+            message = if (results.isNotEmpty() && results.all { it }) {
+                if (operation == "move") "Перемещение завершено" else "Копирование завершено"
+            } else "Не все элементы удалось перенести"
+        }
+        transferOperation = null
+        transferItems = emptyList()
     }
 
     fun refresh() {
@@ -126,6 +153,13 @@ private fun NeoFilesApp() {
                     selectedUris = selectedUris,
                     onToggleSelect = { file -> selectedUris = if (file.uri.toString() in selectedUris) selectedUris - file.uri.toString() else selectedUris + file.uri.toString() },
                     onClearSelection = { selectedUris = emptySet() },
+                    onTransferSelected = { operation -> transferItems = entries.filter { it.uri.toString() in selectedUris }; transferOperation = operation; destinationPicker.launch(null) },
+                    onArchiveSelected = { selected ->
+                        val chosen = entries.filter { it.uri.toString() in selected }
+                        val created = currentDir?.createFile("application/zip", "NEO-Archive-${System.currentTimeMillis()}.zip")
+                        val ok = created != null && runCatching { zipDocuments(context, chosen, created); true }.getOrDefault(false)
+                        refresh(); selectedUris = emptySet(); message = if (ok) "ZIP-архив создан" else "Не удалось создать архив"
+                    },
                     onDeleteSelected = { selected ->
                         val ok = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }.all { it.delete() }
                         selectedUris = emptySet(); refresh(); message = if (ok) "Выбранное удалено" else "Некоторые элементы не удалось удалить"
@@ -139,7 +173,7 @@ private fun NeoFilesApp() {
                     hasFolder = currentDir != null,
                     onChoose = { treePicker.launch(null) },
                     onOpen = { file ->
-                        if (file.isDirectory) currentDir = file
+                        if (file.isDirectory) { selectedUris = emptySet(); currentDir = file }
                         else runCatching {
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(file.uri, "*/*")
@@ -162,7 +196,7 @@ private fun NeoFilesApp() {
                     },
                     onBack = {
                         val parent = currentDir?.parentFile
-                        currentDir = if (parent != null) parent else rootDir
+                        selectedUris = emptySet(); currentDir = if (parent != null) parent else rootDir
                     }
                 )
                 else -> SettingsScreen(
@@ -259,7 +293,7 @@ private fun FilesScreen(
             Text("Файлы", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (selectedUris.isNotEmpty()) {
                 Text("${selectedUris.size}", color = NeoRed)
-                IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
+                IconButton(onClick = { onTransferSelected("copy") }) { Icon(Icons.Default.ContentCopy, "Копировать выбранное") }\n                IconButton(onClick = { onTransferSelected("move") }) { Icon(Icons.Default.DriveFileMove, "Переместить выбранное") }\n                IconButton(onClick = { onArchiveSelected(selectedUris) }) { Icon(Icons.Default.FolderZip, "Создать ZIP") }\n                IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
                 IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, "Снять выбор") }
             }
             IconButton(onClick = onBack, enabled = hasFolder) { Icon(Icons.Default.ArrowUpward, "Назад") }
@@ -412,6 +446,41 @@ private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boole
         Text("О приложении", style = MaterialTheme.typography.titleMedium, color = NeoRed)
         ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
         Text("Доступ к файлам предоставляется только для папок, которые ты выбрал через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun copyDocument(context: android.content.Context, source: DocumentFile, destination: DocumentFile): Boolean {
+    return runCatching {
+        if (source.isDirectory) {
+            val newDirectory = destination.createDirectory(source.name ?: "Folder") ?: return false
+            source.listFiles().all { child -> copyDocument(context, child, newDirectory) }
+        } else {
+            val output = destination.createFile(source.type ?: "application/octet-stream", source.name ?: "file") ?: return false
+            val inputStream = context.contentResolver.openInputStream(source.uri) ?: return false
+            val outputStream = context.contentResolver.openOutputStream(output.uri) ?: return false
+            inputStream.use { input -> outputStream.use { outputFile -> input.copyTo(outputFile) } }
+            true
+        }
+    }.getOrDefault(false)
+}
+
+private fun zipDocuments(context: android.content.Context, files: List<DocumentFile>, archive: DocumentFile) {
+    val output = context.contentResolver.openOutputStream(archive.uri) ?: error("Cannot open archive output")
+    ZipOutputStream(output).use { zip ->
+        fun add(file: DocumentFile, path: String) {
+            if (file.isDirectory) {
+                val folderPath = if (path.endsWith("/")) path else "$path/"
+                zip.putNextEntry(ZipEntry(folderPath))
+                zip.closeEntry()
+                file.listFiles().forEach { child -> add(child, folderPath + (child.name ?: "item")) }
+            } else {
+                zip.putNextEntry(ZipEntry(path))
+                context.contentResolver.openInputStream(file.uri)?.use { it.copyTo(zip) }
+                    ?: error("Cannot read ${file.name}")
+                zip.closeEntry()
+            }
+        }
+        files.forEach { file -> add(file, file.name ?: "item") }
     }
 }
 
