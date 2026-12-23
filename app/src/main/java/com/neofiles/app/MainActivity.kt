@@ -11,7 +11,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -52,6 +54,7 @@ private fun NeoFilesApp() {
     var currentDir by remember { mutableStateOf<DocumentFile?>(null) }
     var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
+    var activeCategory by remember { mutableStateOf("Все") }
     var grid by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
@@ -142,13 +145,16 @@ private fun NeoFilesApp() {
                     modifier = Modifier.padding(padding),
                     hasFolder = rootDir != null,
                     fileCount = entries.size,
-                    onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) }
+                    onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) },
+                    onCategory = { category -> activeCategory = category; selectedTab = 1; if (rootDir == null) treePicker.launch(null) }
                 )
                 1 -> FilesScreen(
                     modifier = Modifier.padding(padding),
-                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
+                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && matchesCategory(it, activeCategory) }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
                     onQuery = { query = it },
+                    category = activeCategory,
+                    onCategory = { activeCategory = it },
                     grid = grid,
                     onGrid = { grid = !grid },
                     selectedUris = selectedUris,
@@ -264,7 +270,7 @@ private fun NeoFilesApp() {
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, onBrowse: () -> Unit) {
+private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, onBrowse: () -> Unit, onCategory: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -302,6 +308,8 @@ private fun FilesScreen(
     entries: List<DocumentFile>,
     query: String,
     onQuery: (String) -> Unit,
+    category: String,
+    onCategory: (String) -> Unit,
     grid: Boolean,
     onGrid: () -> Unit,
     hasFolder: Boolean,
@@ -485,6 +493,20 @@ private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boole
         Text("О приложении", style = MaterialTheme.typography.titleMedium, color = NeoRed)
         ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
         Text("Доступ к файлам предоставляется только для папок, которые ты выбрал через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun matchesCategory(file: DocumentFile, category: String): Boolean {
+    val mime = file.type.orEmpty().lowercase(Locale.ROOT)
+    return when (category) {
+        "Изображения" -> mime.startsWith("image/")
+        "Видео" -> mime.startsWith("video/")
+        "Музыка" -> mime.startsWith("audio/")
+        "Документы" -> mime.contains("pdf") || mime.startsWith("text/") ||
+            mime.contains("word") || mime.contains("document") || mime.contains("spreadsheet") ||
+            mime.contains("presentation") || mime.contains("epub")
+        "Папки" -> file.isDirectory
+        else -> true
     }
 }
 
