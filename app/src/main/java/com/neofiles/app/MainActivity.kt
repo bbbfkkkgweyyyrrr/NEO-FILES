@@ -60,7 +60,6 @@ private fun NeoFilesApp() {
     var renameText by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
-    var showSortMenu by remember { mutableStateOf(false) }
     var detailsText by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -126,6 +125,7 @@ private fun NeoFilesApp() {
                     onGrid = { grid = !grid },
                     selectedUris = selectedUris,
                     onToggleSelect = { file -> selectedUris = if (file.uri.toString() in selectedUris) selectedUris - file.uri.toString() else selectedUris + file.uri.toString() },
+                    onClearSelection = { selectedUris = emptySet() },
                     onDeleteSelected = { selected ->
                         val ok = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }.all { it.delete() }
                         selectedUris = emptySet(); refresh(); message = if (ok) "Выбранное удалено" else "Некоторые элементы не удалось удалить"
