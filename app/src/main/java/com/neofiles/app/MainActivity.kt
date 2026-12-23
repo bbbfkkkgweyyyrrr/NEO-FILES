@@ -292,8 +292,10 @@ private fun NeoFilesApp() {
                         runCatching {
                             val mime = file.type ?: "*/*"
                             context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
-                            val updated = (listOf(file.uri.toString()) + recentUris.filterNot { it == file.uri.toString() }).take(40).toSet()
-                            recentUris = updated; preferences.edit().putStringSet("recent", updated).apply()
+                            val ordered = (listOf(file.uri.toString()) + recentOrder.filterNot { it == file.uri.toString() }).take(40)
+                            recentOrder = ordered
+                            val updated = ordered.toSet()
+                            recentUris = updated; preferences.edit().putStringSet("recent", updated).putString("recent_order", ordered.joinToString("\n")).apply()
                         }.onFailure { message = "Не удалось открыть файл" }
                     }
                 )
