@@ -71,6 +71,7 @@ private fun NeoFilesApp() {
     var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", null)?.toSet() ?: emptySet()) }
     var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
     var grid by remember { mutableStateOf(false) }
+    var iconSize by remember { mutableIntStateOf(preferences.getInt("icon_size", 28).coerceIn(20, 48)) }
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -132,7 +133,8 @@ private fun NeoFilesApp() {
             }
             val selected = DocumentFile.fromTreeUri(context, uri)
             rootDir = selected
-            currentDir = selected
+            currentDir = if (selectedTab == 6) (selected.findFile(".NEO_TRASH") ?: selected.createDirectory(".NEO_TRASH")) else selected
+            if (selectedTab == 6) activeCategory = "Корзина"
         }
     }
 
@@ -195,14 +197,18 @@ private fun NeoFilesApp() {
                                 selectedTab = index
                                 activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; 6 -> "Корзина"; else -> "Все" }
                                 if (index == 6) {
+                                    activeCategory = "Корзина"
                                     val root = rootDir
                                     if (root == null) treePicker.launch(null)
                                     else {
                                         val trash = root.findFile(".NEO_TRASH") ?: root.createDirectory(".NEO_TRASH")
                                         currentDir = trash
-                                        activeCategory = "Корзина"
                                     }
-                                } else if (index in 1..5 && rootDir == null) treePicker.launch(null)
+                                } else if (index in 1..5) {
+                                    activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; else -> "Все" }
+                                    if (currentDir?.name == ".NEO_TRASH") currentDir = rootDir
+                                    if (rootDir == null) treePicker.launch(null)
+                                } else if (index == 0 && currentDir?.name == ".NEO_TRASH") currentDir = rootDir
                             }, shape = RoundedCornerShape(18.dp), color = if (active) accent.copy(alpha = .16f) else Color.Transparent,
                                 border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f)) else null) {
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +275,7 @@ private fun NeoFilesApp() {
                     onShowHidden = { showHidden = it },
                     sortMode = sortMode,
                     onSort = { sortMode = it },
+                    iconSize = iconSize,
                     hasFolder = currentDir != null,
                     onChoose = { treePicker.launch(null) },
                     onOpen = { file ->
@@ -313,6 +320,7 @@ private fun NeoFilesApp() {
                     accentIndex = accentIndex,
                     onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() },
                     grid = grid, onGrid = { grid = it },
+                    iconSize = iconSize, onIconSize = { iconSize = it; preferences.edit().putInt("icon_size", it).apply() },
                     showHidden = showHidden, onShowHidden = { showHidden = it },
                     sortMode = sortMode, onSort = { sortMode = it },
                     onPinConfigured = { appUnlocked = true }
@@ -449,7 +457,7 @@ private fun FilesScreen(
     onCategory: (String) -> Unit,
     favoriteUris: Set<String>,
     onToggleFavorite: (DocumentFile) -> Unit,
-    grid: Boolean,
+    grid: Boolean, iconSize: Int,
     onGrid: () -> Unit,
     hasFolder: Boolean,
     onChoose: () -> Unit,
@@ -527,7 +535,7 @@ private fun FilesScreen(
             ) {
                 gridItems(entries, key = { it.uri.toString() }) { file ->
                     FileGridItem(
-                        file = file, selected = file.uri.toString() in selectedUris,
+                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize, iconSize = iconSize,
                         onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
                         favorite = file.uri.toString() in favoriteUris,
                         onToggleFavorite = { onToggleFavorite(file) },
@@ -554,7 +562,7 @@ private fun FilesScreen(
 
 @Composable
 private fun FileGridItem(
-    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, iconSize: Int,
     favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
@@ -565,7 +573,7 @@ private fun FileGridItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                    null, tint = NeoRed, modifier = Modifier.size(30.dp)
+                    null, tint = NeoRed, modifier = Modifier.size(iconSize.dp)
                 )
                 Spacer(Modifier.weight(1f))
                 Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
@@ -600,7 +608,7 @@ private fun FileRow(
             Icon(
                 if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
                 null, tint = if (file.isDirectory) NeoRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(iconSize.dp)
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
@@ -668,12 +676,12 @@ private fun SettingsScreen(
     modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean,
     onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit,
     accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
+    iconSize: Int, onIconSize: (Int) -> Unit,
     showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit,
     onPinConfigured: () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
-    var iconSize by remember { mutableIntStateOf(prefs.getInt("icon_size", 28).coerceIn(20, 48)) }
     var animationSpeed by remember { mutableIntStateOf(prefs.getInt("animation_speed", 3).coerceIn(1, 5)) }
     var glassAlpha by remember { mutableIntStateOf(prefs.getInt("glass_alpha", 82).coerceIn(20, 100)) }
     var compactRows by remember { mutableStateOf(prefs.getBoolean("compact_rows", false)) }
@@ -795,7 +803,7 @@ private fun SettingsScreen(
             Text("Прозрачность: $glassAlpha%", style = MaterialTheme.typography.bodyMedium)
             Slider(value = glassAlpha.toFloat(), onValueChange = { glassAlpha = it.toInt() }, valueRange = 20f..100f, onValueChangeFinished = { prefs.edit().putInt("glass_alpha", glassAlpha).apply() })
             Text("Размер иконок: $iconSize dp", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 20f..48f, onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
+            Slider(value = iconSize.toFloat(), onValueChange = { onIconSize(it.toInt()) }, valueRange = 20f..48f)
             Text("Акцентный цвет", fontWeight = FontWeight.Medium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 NeoAccents.forEachIndexed { index, color ->
