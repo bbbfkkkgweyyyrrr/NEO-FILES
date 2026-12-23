@@ -294,7 +294,7 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
         Text("Быстрый доступ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         listOf("Изображения" to Icons.Default.Image, "Видео" to Icons.Default.VideoLibrary, "Музыка" to Icons.Default.MusicNote, "Документы" to Icons.Default.Description).forEach { (name, icon) ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { onCategory(name) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = NeoRed); Spacer(Modifier.width(14.dp)); Text(name, fontWeight = FontWeight.Medium)
                 }
             }
