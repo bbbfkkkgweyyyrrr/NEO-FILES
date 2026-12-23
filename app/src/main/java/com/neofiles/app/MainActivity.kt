@@ -250,6 +250,7 @@ private fun NeoFilesApp() {
             )
         }
 
+        if (showCreate) {
             AlertDialog(
                 onDismissRequest = { showCreate = false },
                 title = { Text("Новая папка") },
