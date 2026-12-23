@@ -55,6 +55,9 @@ private fun NeoFilesApp() {
     var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var activeCategory by remember { mutableStateOf("Все") }
+    val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
+    var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
+    var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", emptySet())?.toSet() ?: emptySet()) }
     var grid by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
@@ -150,11 +153,18 @@ private fun NeoFilesApp() {
                 )
                 1 -> FilesScreen(
                     modifier = Modifier.padding(padding),
-                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && matchesCategory(it, activeCategory) }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
+                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && when (activeCategory) { "Избранное" -> it.uri.toString() in favoriteUris; "Недавние" -> it.uri.toString() in recentUris; else -> matchesCategory(it, activeCategory) } }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
                     onQuery = { query = it },
                     category = activeCategory,
                     onCategory = { activeCategory = it },
+                    favoriteUris = favoriteUris,
+                    onToggleFavorite = { file ->
+                        val key = file.uri.toString()
+                        val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
+                        favoriteUris = updated
+                        preferences.edit().putStringSet("favorites", updated).apply()
+                    },
                     grid = grid,
                     onGrid = { grid = !grid },
                     selectedUris = selectedUris,
@@ -182,6 +192,9 @@ private fun NeoFilesApp() {
                     onOpen = { file ->
                         if (file.isDirectory) { selectedUris = emptySet(); currentDir = file }
                         else runCatching {
+                            val updatedRecent = (recentUris + file.uri.toString()).takeLast(40).toSet()
+                            recentUris = updatedRecent
+                            preferences.edit().putStringSet("recent", updatedRecent).apply()
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(file.uri, "*/*")
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -293,7 +306,7 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
             }
         }
         Text("Быстрый доступ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        listOf("Изображения" to Icons.Default.Image, "Видео" to Icons.Default.VideoLibrary, "Музыка" to Icons.Default.MusicNote, "Документы" to Icons.Default.Description).forEach { (name, icon) ->
+        listOf("Изображения" to Icons.Default.Image, "Видео" to Icons.Default.VideoLibrary, "Музыка" to Icons.Default.MusicNote, "Документы" to Icons.Default.Description, "Избранное" to Icons.Default.Star, "Недавние" to Icons.Default.History).forEach { (name, icon) ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.fillMaxWidth().clickable { onCategory(name) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = NeoRed); Spacer(Modifier.width(14.dp)); Text(name, fontWeight = FontWeight.Medium)
@@ -311,6 +324,8 @@ private fun FilesScreen(
     onQuery: (String) -> Unit,
     category: String,
     onCategory: (String) -> Unit,
+    favoriteUris: Set<String>,
+    onToggleFavorite: (DocumentFile) -> Unit,
     grid: Boolean,
     onGrid: () -> Unit,
     hasFolder: Boolean,
@@ -363,7 +378,7 @@ private fun FilesScreen(
             placeholder = { Text("Поиск файлов") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Все", "Изображения", "Видео", "Музыка", "Документы", "Папки").forEach { item ->
+            listOf("Все", "Изображения", "Видео", "Музыка", "Документы", "Папки", "Избранное", "Недавние").forEach { item ->
                 FilterChip(selected = category == item, onClick = { onCategory(item) }, label = { Text(item) })
             }
         }
@@ -391,6 +406,8 @@ private fun FilesScreen(
                     FileGridItem(
                         file = file, selected = file.uri.toString() in selectedUris,
                         onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
+                        favorite = file.uri.toString() in favoriteUris,
+                        onToggleFavorite = { onToggleFavorite(file) },
                         onShare = { onShare(file) }, onDelete = { onDelete(file) },
                         onRename = { onRename(file) }, onDetails = { onDetails(file) }
                     )
@@ -401,7 +418,8 @@ private fun FilesScreen(
                 items(entries, key = { it.uri.toString() }) { file ->
                     FileRow(
                         file = file, selected = file.uri.toString() in selectedUris,
-                        onToggleSelect = { onToggleSelect(file) }, onOpen = { onOpen(file) },
+                        onToggleSelect = { onToggleSelect(file) }, favorite = file.uri.toString() in favoriteUris,
+                        onToggleFavorite = { onToggleFavorite(file) }, onOpen = { onOpen(file) },
                         onShare = { onShare(file) }, onDelete = { onDelete(file) },
                         onRename = { onRename(file) }, onDetails = { onDetails(file) }
                     )
@@ -414,6 +432,7 @@ private fun FilesScreen(
 @Composable
 private fun FileGridItem(
     file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
 ) {
@@ -430,6 +449,7 @@ private fun FileGridItem(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(if (favorite) "Убрать из избранного" else "В избранное") }, onClick = { menu = false; onToggleFavorite() })
                         DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
                         DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() })
                         DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() })
