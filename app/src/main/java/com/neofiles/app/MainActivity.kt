@@ -10,6 +10,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +46,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private val NeoRed = Color(0xFFE53935)
+private val NeoAccents = listOf(Color(0xFFE53935), Color(0xFF00A8A8), Color(0xFF7C4DFF), Color(0xFF2979FF), Color(0xFFFF8F00), Color(0xFFEC407A), Color(0xFF43A047), Color(0xFF607D8B))
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +59,8 @@ class MainActivity : ComponentActivity() {
 private fun NeoFilesApp() {
     val context = LocalContext.current
     var dark by remember { mutableStateOf(false) }
+    var accentIndex by remember { mutableIntStateOf(context.getSharedPreferences("neo_files", 0).getInt("accent", 0).coerceIn(0, 7)) }
+    val accent = NeoAccents[accentIndex]
     var systemTheme by remember { mutableStateOf(true) }
     var rootDir by remember { mutableStateOf<DocumentFile?>(null) }
     var allFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
@@ -165,28 +172,49 @@ private fun NeoFilesApp() {
     }
 
     MaterialTheme(
-        colorScheme = if (isDark) darkColorScheme(primary = NeoRed, secondary = Color(0xFFFF8A80))
-        else lightColorScheme(primary = NeoRed, secondary = Color(0xFFB3261E))
+        colorScheme = if (isDark) darkColorScheme(primary = accent, secondary = accent.copy(alpha = .8f), surface = Color(0xFF101114))
+        else lightColorScheme(primary = accent, secondary = accent.copy(alpha = .8f), surface = Color(0xFFF6F6F8))
     ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
-                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text("Файлы") })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
-                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.PieChart, null) }, label = { Text("Анализ") })
+                Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = .88f), tonalElevation = 8.dp, shadowElevation = 12.dp) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val destinations = listOf(
+                            Triple("Главная", Icons.Default.Home, 0), Triple("Файлы", Icons.Default.Folder, 1),
+                            Triple("Фото", Icons.Default.Image, 2), Triple("Видео", Icons.Default.VideoLibrary, 3),
+                            Triple("Музыка", Icons.Default.MusicNote, 4), Triple("Загрузки", Icons.Default.Download, 5),
+                            Triple("Корзина", Icons.Default.DeleteOutline, 6), Triple("Анализ", Icons.Default.PieChart, 7),
+                            Triple("Настройки", Icons.Default.Settings, 8)
+                        )
+                        destinations.forEach { (label, icon, index) ->
+                            val active = selectedTab == index
+                            Surface(onClick = {
+                                selectedTab = index
+                                activeCategory = when (index) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; 5 -> "Загрузки"; else -> "Все" }
+                                if (index in 1..6 && rootDir == null) treePicker.launch(null)
+                            }, shape = RoundedCornerShape(18.dp), color = if (active) accent.copy(alpha = .16f) else Color.Transparent,
+                                border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .45f)) else null) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(icon, null, tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(label, color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 1 && currentDir != null) {
+                if (selectedTab in 1..6 && currentDir != null) {
                     FloatingActionButton(onClick = { showCreate = true }, containerColor = NeoRed, contentColor = Color.White) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "Создать папку")
                     }
                 }
             }
         ) { padding ->
-            when (selectedTab) {
+            AnimatedContent(targetState = selectedTab, transitionSpec = { (fadeIn() + androidx.compose.animation.slideInHorizontally { it / 12 }).togetherWith(fadeOut() + androidx.compose.animation.slideOutHorizontally { -it / 12 }) }, label = "neo-tabs") { tab ->
+            when (tab) {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     hasFolder = rootDir != null,
@@ -194,7 +222,7 @@ private fun NeoFilesApp() {
                     onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) },
                     onCategory = { category -> activeCategory = category; selectedTab = 1; if (rootDir == null) treePicker.launch(null) }
                 )
-                1 -> FilesScreen(
+                in 1..6 -> FilesScreen(
                     modifier = Modifier.padding(padding),
                     entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && when (activeCategory) { "Избранное" -> it.uri.toString() in favoriteUris; "Недавние" -> it.uri.toString() in recentUris; else -> matchesCategory(it, activeCategory) } }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
@@ -262,14 +290,16 @@ private fun NeoFilesApp() {
                         selectedUris = emptySet(); currentDir = if (parent != null) parent else rootDir
                     }
                 )
-                2 -> SettingsScreen(
+                8 -> SettingsScreen(
                     modifier = Modifier.padding(padding),
                     dark = dark,
                     systemTheme = systemTheme,
                     allFilesAccess = allFilesAccess,
                     onRequestAllFilesAccess = { requestAllFilesAccess() },
                     onDark = { dark = it; systemTheme = false },
-                    onSystem = { systemTheme = it }
+                    onSystem = { systemTheme = it },
+                    accentIndex = accentIndex,
+                    onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() }
                 )
                 else -> StorageScreen(
                     modifier = Modifier.padding(padding),
@@ -279,6 +309,7 @@ private fun NeoFilesApp() {
                     onRefresh = { scanVersion++ },
                     onChooseFolder = { treePicker.launch(null) }
                 )
+            }
             }
         }
 
@@ -348,7 +379,7 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
                 Icon(Icons.Default.FolderOpen, null, tint = NeoRed, modifier = Modifier.padding(14.dp).size(28.dp))
             }
         }
-        Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Card(modifier = Modifier.animateContentSize(), shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .76f)), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .18f))) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Хранилище", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(if (hasFolder) "Папка подключена • $fileCount элементов" else "Выбери папку, чтобы начать работу", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -360,7 +391,7 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
         }
         Text("Быстрый доступ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         listOf("Изображения" to Icons.Default.Image, "Видео" to Icons.Default.VideoLibrary, "Музыка" to Icons.Default.MusicNote, "Документы" to Icons.Default.Description, "Избранное" to Icons.Default.Star, "Недавние" to Icons.Default.History).forEach { (name, icon) ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Card(modifier = Modifier.animateContentSize(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .72f)), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .14f))) {
                 Row(Modifier.fillMaxWidth().clickable { onCategory(name) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = NeoRed); Spacer(Modifier.width(14.dp)); Text(name, fontWeight = FontWeight.Medium)
                 }
@@ -403,7 +434,7 @@ private fun FilesScreen(
     var showSort by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Файлы", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(when(category) { "Изображения" -> "Изображения"; "Видео" -> "Видео"; "Музыка" -> "Музыка"; "Загрузки" -> "Загрузки"; "Корзина" -> "Корзина"; else -> "Файлы" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (selectedUris.isNotEmpty()) {
                 Text("${selectedUris.size}", color = NeoRed)
                 IconButton(onClick = { onTransferSelected("copy") }) { Icon(Icons.Default.ContentCopy, "Копировать выбранное") }
@@ -594,7 +625,7 @@ private fun StorageScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean, onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit) {
+private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean, onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit, accentIndex: Int, onAccent: (Int) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Доступ к хранилищу", style = MaterialTheme.typography.titleMedium, color = NeoRed)
@@ -631,7 +662,22 @@ private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boole
                 }
             }
         }
-        Text("О приложении", style = MaterialTheme.typography.titleMedium, color = NeoRed)
+        Text("Dynamic Color", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .78f)), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .16f))) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Акцентный цвет", fontWeight = FontWeight.SemiBold)
+                Text("Выбери цвет интерфейса. Он применяется к кнопкам и активным элементам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    NeoAccents.forEachIndexed { index, color ->
+                        Surface(onClick = { onAccent(index) }, shape = CircleShape, color = color, modifier = Modifier.size(31.dp),
+                            border = if (accentIndex == index) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null) {
+                            if (accentIndex == index) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.padding(6.dp))
+                        }
+                    }
+                }
+            }
+        }
+        Text("О приложении", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
         Text("Если не выдавать полный доступ, приложение продолжит работать с папками, выбранными вручную через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -674,6 +720,7 @@ private fun matchesCategory(file: DocumentFile, category: String): Boolean {
     val mime = file.type.orEmpty().lowercase(Locale.ROOT)
     return when (category) {
         "Изображения" -> mime.startsWith("image/")
+        "Загрузки" -> file.uri.toString().contains("/Download", true) || file.name.orEmpty().contains("download", true)
         "Видео" -> mime.startsWith("video/")
         "Музыка" -> mime.startsWith("audio/")
         "Документы" -> mime.contains("pdf") || mime.startsWith("text/") ||
