@@ -298,7 +298,10 @@ private fun NeoFilesApp() {
                     onDark = { dark = it; systemTheme = false },
                     onSystem = { systemTheme = it },
                     accentIndex = accentIndex,
-                    onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() }
+                    onAccent = { index -> accentIndex = index; preferences.edit().putInt("accent", index).apply() },
+                    grid = grid, onGrid = { grid = it },
+                    showHidden = showHidden, onShowHidden = { showHidden = it },
+                    sortMode = sortMode, onSort = { sortMode = it }
                 )
                 else -> StorageScreen(
                     modifier = Modifier.padding(padding),
@@ -624,61 +627,221 @@ private fun StorageScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean, onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit, accentIndex: Int, onAccent: (Int) -> Unit) {
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Доступ к хранилищу", style = MaterialTheme.typography.titleMedium, color = NeoRed)
-        Card {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, null, tint = NeoRed)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Доступ ко всем файлам", fontWeight = FontWeight.SemiBold)
-                        Text(if (allFilesAccess) "Разрешение выдано" else "Разрешение не выдано", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SettingsScreen(
+    modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean,
+    onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit,
+    accentIndex: Int, onAccent: (Int) -> Unit, grid: Boolean, onGrid: (Boolean) -> Unit,
+    showHidden: Boolean, onShowHidden: (Boolean) -> Unit, sortMode: String, onSort: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
+    var iconSize by remember { mutableIntStateOf(prefs.getInt("icon_size", 28).coerceIn(20, 48)) }
+    var animationSpeed by remember { mutableIntStateOf(prefs.getInt("animation_speed", 3).coerceIn(1, 5)) }
+    var glassAlpha by remember { mutableIntStateOf(prefs.getInt("glass_alpha", 82).coerceIn(20, 100)) }
+    var compactRows by remember { mutableStateOf(prefs.getBoolean("compact_rows", false)) }
+    var showExtensions by remember { mutableStateOf(prefs.getBoolean("show_extensions", true)) }
+    var showFileSize by remember { mutableStateOf(prefs.getBoolean("show_file_size", true)) }
+    var showModified by remember { mutableStateOf(prefs.getBoolean("show_modified", false)) }
+    var showBreadcrumbs by remember { mutableStateOf(prefs.getBoolean("breadcrumbs", true)) }
+    var showThumbnails by remember { mutableStateOf(prefs.getBoolean("thumbnails", true)) }
+    var foldersFirst by remember { mutableStateOf(prefs.getBoolean("folders_first", true)) }
+    var confirmDelete by remember { mutableStateOf(prefs.getBoolean("confirm_delete", true)) }
+    var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
+    var bottomLabels by remember { mutableStateOf(prefs.getBoolean("bottom_labels", true)) }
+    var bottomCompact by remember { mutableStateOf(prefs.getBoolean("bottom_compact", false)) }
+    var animateTabs by remember { mutableStateOf(prefs.getBoolean("animate_tabs", true)) }
+    var animateCards by remember { mutableStateOf(prefs.getBoolean("animate_cards", true)) }
+    var glassEnabled by remember { mutableStateOf(prefs.getBoolean("glass_enabled", true)) }
+    var blurEnabled by remember { mutableStateOf(prefs.getBoolean("blur_enabled", true)) }
+    var dynamicContrast by remember { mutableStateOf(prefs.getBoolean("dynamic_contrast", true)) }
+    var dotPattern by remember { mutableStateOf(prefs.getBoolean("dot_pattern", true)) }
+    var storageBar by remember { mutableStateOf(prefs.getBoolean("storage_bar", true)) }
+    var welcome by remember { mutableStateOf(prefs.getBoolean("welcome", true)) }
+    var rememberFolder by remember { mutableStateOf(prefs.getBoolean("remember_folder", true)) }
+    var autoRefresh by remember { mutableStateOf(prefs.getBoolean("auto_refresh", true)) }
+    var keepRecent by remember { mutableStateOf(prefs.getBoolean("keep_recent", true)) }
+    var scanHidden by remember { mutableStateOf(prefs.getBoolean("scan_hidden", false)) }
+    var showEmptyFolders by remember { mutableStateOf(prefs.getBoolean("empty_folders", true)) }
+    var showFileCount by remember { mutableStateOf(prefs.getBoolean("file_count", true)) }
+    var quickActions by remember { mutableStateOf(prefs.getBoolean("quick_actions", true)) }
+    var swipeActions by remember { mutableStateOf(prefs.getBoolean("swipe_actions", true)) }
+    var longPressSelect by remember { mutableStateOf(prefs.getBoolean("long_press_select", true)) }
+    var selectionCount by remember { mutableStateOf(prefs.getBoolean("selection_count", true)) }
+    var naturalSort by remember { mutableStateOf(prefs.getBoolean("natural_sort", true)) }
+    var lockEnabled by remember { mutableStateOf(prefs.getBoolean("app_lock", false)) }
+    var lockDialog by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var pinAgain by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var pinVisible by remember { mutableStateOf(false) }
+    val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) runCatching {
+            val json = org.json.JSONObject()
+            prefs.all.forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> json.put(key, org.json.JSONObject().put("type", "boolean").put("value", value))
+                    is Int -> json.put(key, org.json.JSONObject().put("type", "int").put("value", value))
+                    is Long -> json.put(key, org.json.JSONObject().put("type", "long").put("value", value))
+                    is Float -> json.put(key, org.json.JSONObject().put("type", "float").put("value", value.toDouble()))
+                    is String -> json.put(key, org.json.JSONObject().put("type", "string").put("value", value))
+                    is Set<*> -> json.put(key, org.json.JSONObject().put("type", "strings").put("value", org.json.JSONArray(value.map { it.toString() })))
+                }
+            }
+            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toString(2).toByteArray(Charsets.UTF_8)) }
+        }.onFailure { android.widget.Toast.makeText(context, "Ошибка резервного копирования", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) runCatching {
+            val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { org.json.JSONObject(it.readText()) } ?: error("empty")
+            val edit = prefs.edit()
+            json.keys().forEach { key ->
+                val item = json.optJSONObject(key) ?: return@forEach
+                when (item.optString("type")) {
+                    "boolean" -> edit.putBoolean(key, item.optBoolean("value"))
+                    "int" -> edit.putInt(key, item.optInt("value"))
+                    "long" -> edit.putLong(key, item.optLong("value"))
+                    "float" -> edit.putFloat(key, item.optDouble("value").toFloat())
+                    "string" -> edit.putString(key, item.optString("value"))
+                    "strings" -> {
+                        val array = item.optJSONArray("value") ?: org.json.JSONArray()
+                        edit.putStringSet(key, (0 until array.length()).map { array.optString(it) }.toSet())
                     }
-                    Icon(if (allFilesAccess) Icons.Default.CheckCircle else Icons.Default.Lock, null, tint = if (allFilesAccess) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("После выдачи разрешения NEO FILES сможет просматривать и изменять файлы в общем хранилище, включая вложенные папки. Закрытые данные других приложений и системные разделы останутся недоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onRequestAllFilesAccess, modifier = Modifier.fillMaxWidth(), enabled = !allFilesAccess) {
-                    Text(if (allFilesAccess) "Доступ уже включён" else "Выдать разрешение")
                 }
             }
+            edit.apply()
+            android.widget.Toast.makeText(context, "Настройки восстановлены. Перезапусти приложение.", android.widget.Toast.LENGTH_LONG).show()
+        }.onFailure { android.widget.Toast.makeText(context, "Не удалось восстановить настройки", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    fun saveBool(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+    @Composable fun Toggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit, description: String? = null) {
+        Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Medium)
+                if (description != null) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = onChange)
         }
-        Text("Внешний вид", style = MaterialTheme.typography.titleMedium, color = NeoRed)
-        Card {
-            Column {
-                Row(Modifier.fillMaxWidth().clickable { onSystem(true) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Системная тема", Modifier.weight(1f)); RadioButton(selected = systemTheme, onClick = { onSystem(true) })
-                }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth().clickable { onDark(false) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Светлая", Modifier.weight(1f)); RadioButton(selected = !systemTheme && !dark, onClick = { onDark(false) })
-                }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth().clickable { onDark(true) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Тёмная", Modifier.weight(1f)); RadioButton(selected = !systemTheme && dark, onClick = { onDark(true) })
-                }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+    }
+    @Composable fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = glassAlpha / 100f))) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), content = content)
             }
         }
-        Text("Dynamic Color", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .78f)), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .16f))) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Акцентный цвет", fontWeight = FontWeight.SemiBold)
-                Text("Выбери цвет интерфейса. Он применяется к кнопкам и активным элементам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    NeoAccents.forEachIndexed { index, color ->
-                        Surface(onClick = { onAccent(index) }, shape = CircleShape, color = color, modifier = Modifier.size(31.dp),
-                            border = if (accentIndex == index) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null) {
-                            if (accentIndex == index) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.padding(6.dp))
-                        }
+    }
+    Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Настройки NEO", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Section("Доступ и хранилище") {
+            Text(if (allFilesAccess) "Полный доступ к общему хранилищу включён" else "Полный доступ к общему хранилищу не выдан", style = MaterialTheme.typography.bodyMedium)
+            Text("Системные разделы и закрытые данные других приложений остаются недоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onRequestAllFilesAccess, modifier = Modifier.fillMaxWidth(), enabled = !allFilesAccess) { Text(if (allFilesAccess) "Доступ включён" else "Выдать разрешение") }
+            Toggle("Запоминать последнюю папку", rememberFolder, { rememberFolder = it; saveBool("remember_folder", it) })
+            Toggle("Автообновлять список", autoRefresh, { autoRefresh = it; saveBool("auto_refresh", it) })
+            Toggle("Сканировать скрытые файлы", scanHidden, { scanHidden = it; saveBool("scan_hidden", it) })
+            Toggle("Показывать пустые папки", showEmptyFolders, { showEmptyFolders = it; saveBool("empty_folders", it) })
+        }
+        Section("Тема и оформление") {
+            Toggle("Системная тема", systemTheme, { onSystem(true) })
+            Toggle("Тёмная тема", !systemTheme && dark, { onDark(it) })
+            Toggle("Стеклянные карточки", glassEnabled, { glassEnabled = it; saveBool("glass_enabled", it) })
+            Toggle("Размытие стекла (если поддерживается)", blurEnabled, { blurEnabled = it; saveBool("blur_enabled", it) })
+            Toggle("Динамический контраст", dynamicContrast, { dynamicContrast = it; saveBool("dynamic_contrast", it) })
+            Toggle("Точечный декор Nothing", dotPattern, { dotPattern = it; saveBool("dot_pattern", it) })
+            Toggle("Миниатюры файлов", showThumbnails, { showThumbnails = it; saveBool("thumbnails", it) })
+            Text("Прозрачность: $glassAlpha%", style = MaterialTheme.typography.bodyMedium)
+            Slider(value = glassAlpha.toFloat(), onValueChange = { glassAlpha = it.toInt() }, valueRange = 20f..100f, onValueChangeFinished = { prefs.edit().putInt("glass_alpha", glassAlpha).apply() })
+            Text("Размер иконок: $iconSize dp", style = MaterialTheme.typography.bodyMedium)
+            Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 20f..48f, onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
+            Text("Акцентный цвет", fontWeight = FontWeight.Medium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                NeoAccents.forEachIndexed { index, color ->
+                    Surface(onClick = { onAccent(index) }, shape = CircleShape, color = color, modifier = Modifier.size(30.dp),
+                        border = if (accentIndex == index) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null) {
+                        if (accentIndex == index) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.padding(5.dp))
                     }
                 }
             }
         }
-        Text("О приложении", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
-        Text("Если не выдавать полный доступ, приложение продолжит работать с папками, выбранными вручную через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("Файлы и списки") {
+            Toggle("Сетка вместо списка", grid, onGrid)
+            Toggle("Показывать скрытые файлы", showHidden, onShowHidden)
+            Toggle("Показывать расширения", showExtensions, { showExtensions = it; saveBool("show_extensions", it) })
+            Toggle("Показывать размер", showFileSize, { showFileSize = it; saveBool("show_file_size", it) })
+            Toggle("Показывать дату изменения", showModified, { showModified = it; saveBool("show_modified", it) })
+            Toggle("Компактный список", compactRows, { compactRows = it; saveBool("compact_rows", it) })
+            Toggle("Папки выше файлов", foldersFirst, { foldersFirst = it; saveBool("folders_first", it) })
+            Toggle("Естественная сортировка", naturalSort, { naturalSort = it; saveBool("natural_sort", it) })
+            Text("Сортировка", fontWeight = FontWeight.Medium)
+            listOf("Имя", "Размер", "Сначала папки", "Сначала файлы").forEach { mode ->
+                Row(Modifier.fillMaxWidth().clickable { onSort(mode) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(mode, Modifier.weight(1f)); RadioButton(selected = sortMode == mode, onClick = { onSort(mode) })
+                }
+            }
+            Toggle("Показывать количество файлов", showFileCount, { showFileCount = it; saveBool("file_count", it) })
+            Toggle("Счётчик выделения", selectionCount, { selectionCount = it; saveBool("selection_count", it) })
+        }
+        Section("Навигация, жесты и анимации") {
+            Toggle("Подписи нижней панели", bottomLabels, { bottomLabels = it; saveBool("bottom_labels", it) })
+            Toggle("Компактная нижняя панель", bottomCompact, { bottomCompact = it; saveBool("bottom_compact", it) })
+            Toggle("Анимация вкладок", animateTabs, { animateTabs = it; saveBool("animate_tabs", it) })
+            Toggle("Анимация карточек", animateCards, { animateCards = it; saveBool("animate_cards", it) })
+            Toggle("Жесты для быстрых действий", swipeActions, { swipeActions = it; saveBool("swipe_actions", it) })
+            Toggle("Выделение долгим нажатием", longPressSelect, { longPressSelect = it; saveBool("long_press_select", it) })
+            Toggle("Тактильный отклик", haptics, { haptics = it; saveBool("haptics", it) })
+            Toggle("Быстрые действия", quickActions, { quickActions = it; saveBool("quick_actions", it) })
+            Toggle("Показывать приветственный экран", welcome, { welcome = it; saveBool("welcome", it) })
+            Toggle("Индикатор заполнения памяти", storageBar, { storageBar = it; saveBool("storage_bar", it) })
+            Text("Скорость анимаций: $animationSpeed / 5", style = MaterialTheme.typography.bodyMedium)
+            Slider(value = animationSpeed.toFloat(), onValueChange = { animationSpeed = it.toInt() }, valueRange = 1f..5f, steps = 3, onValueChangeFinished = { prefs.edit().putInt("animation_speed", animationSpeed).apply() })
+        }
+        Section("Безопасность") {
+            Toggle("Подтверждать удаление", confirmDelete, { confirmDelete = it; saveBool("confirm_delete", it) })
+            Toggle("Блокировка приложения PIN-кодом", lockEnabled, { enable ->
+                if (enable && !prefs.contains("pin_hash")) { lockDialog = true } else { lockEnabled = enable; saveBool("app_lock", enable) }
+            }, "PIN хранится в виде SHA-256 хеша на устройстве")
+            if (prefs.contains("pin_hash")) {
+                TextButton(onClick = { lockDialog = true; pin = ""; pinAgain = ""; pinVisible = false }) { Text("Изменить PIN-код") }
+            }
+            Toggle("Хранить историю недавних файлов", keepRecent, { keepRecent = it; saveBool("keep_recent", it) })
+        }
+        Section("Резервная копия") {
+            Text("Экспортирует параметры приложения и списки избранного/недавнего. Файлы пользователя не копируются.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { backupLauncher.launch("neo-files-settings-backup.json") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Backup, null); Spacer(Modifier.width(8.dp)); Text("Создать резервную копию") }
+            OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Restore, null); Spacer(Modifier.width(8.dp)); Text("Восстановить настройки") }
+        }
+        Section("О приложении") { Text("NEO FILES • 1.0.0"); Text("Настройки сохраняются на этом устройстве.") }
+    }
+    if (lockDialog) {
+        AlertDialog(
+            onDismissRequest = { lockDialog = false; pin = ""; pinAgain = "" },
+            title = { Text(if (prefs.contains("pin_hash")) "Изменить PIN" else "Создать PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, label = { Text("Новый PIN (4–8 цифр)") }, singleLine = true)
+                    OutlinedTextField(value = pinAgain, onValueChange = { pinAgain = it.filter(Char::isDigit).take(8) }, label = { Text("Повтори PIN") }, singleLine = true)
+                    pinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length !in 4..8) pinError = "PIN должен содержать 4–8 цифр"
+                    else if (pin != pinAgain) pinError = "PIN-коды не совпадают"
+                    else {
+                        val salt = java.util.UUID.randomUUID().toString()
+                        val digest = java.security.MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
+                        prefs.edit().putString("pin_salt", salt).putString("pin_hash", digest).putBoolean("app_lock", true).apply()
+                        lockEnabled = true; lockDialog = false; pin = ""; pinAgain = ""; pinError = null
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { lockDialog = false; pin = ""; pinAgain = "" }) { Text("Отмена") } }
+        )
     }
 }
 
