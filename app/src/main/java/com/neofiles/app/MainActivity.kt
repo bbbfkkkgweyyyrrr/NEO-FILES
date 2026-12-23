@@ -231,7 +231,7 @@ private fun NeoFilesApp() {
                 }
             },
             floatingActionButton = {
-                if (selectedTab in 1..6 && currentDir != null) {
+                if (selectedTab in 1..5 && currentDir != null) {
                     FloatingActionButton(onClick = { showCreate = true }, containerColor = NeoRed, contentColor = Color.White) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "Создать папку")
                     }
@@ -326,8 +326,15 @@ private fun NeoFilesApp() {
                         if (ok) { refresh(); message = if (selectedTab == 6) "Удалено навсегда" else "Перемещено в корзину" } else message = "Не удалось удалить"
                     },
                     onBack = {
-                        val parent = currentDir?.parentFile
-                        selectedUris = emptySet(); currentDir = if (parent != null) parent else rootDir
+                        selectedUris = emptySet()
+                        if (selectedTab == 6) {
+                            selectedTab = 1
+                            activeCategory = "Все"
+                            currentDir = rootDir
+                        } else {
+                            val parent = currentDir?.parentFile
+                            currentDir = if (parent != null) parent else rootDir
+                        }
                     }
                 )
                 8 -> SettingsScreen(
