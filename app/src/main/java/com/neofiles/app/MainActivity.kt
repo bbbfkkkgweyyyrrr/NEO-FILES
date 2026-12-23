@@ -58,8 +58,8 @@ private fun NeoFilesApp() {
     var query by remember { mutableStateOf("") }
     var activeCategory by remember { mutableStateOf("Все") }
     val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
-    var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
-    var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", emptySet())?.toSet() ?: emptySet()) }
+    var favoriteUris by remember { mutableStateOf(preferences.getStringSet("favorites", null)?.toSet() ?: emptySet()) }
+    var recentUris by remember { mutableStateOf(preferences.getStringSet("recent", null)?.toSet() ?: emptySet()) }
     var grid by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
@@ -128,7 +128,7 @@ private fun NeoFilesApp() {
             scanningStorage = true
             storageStats = withContext(Dispatchers.IO) { scanStorage(selectedRoot) }
             scanningStorage = false
-        } else storageStats = null
+        } else { scanningStorage = false; storageStats = null }
     }
 
     LaunchedEffect(message) {
