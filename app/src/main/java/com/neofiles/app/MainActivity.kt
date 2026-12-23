@@ -68,6 +68,12 @@ private fun NeoFilesApp() {
     val snackbarHostState = remember { SnackbarHostState() }
 
     val isDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
+
+    fun refresh() {
+        val dir = currentDir ?: return
+        entries = dir.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" }))
+    }
+
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -102,11 +108,6 @@ private fun NeoFilesApp() {
         }
         transferOperation = null
         transferItems = emptyList()
-    }
-
-    fun refresh() {
-        val dir = currentDir ?: return
-        entries = dir.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" }))
     }
 
     LaunchedEffect(currentDir) { refresh() }
