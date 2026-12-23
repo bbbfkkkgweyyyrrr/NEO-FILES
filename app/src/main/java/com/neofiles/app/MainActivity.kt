@@ -65,6 +65,7 @@ private fun NeoFilesApp() {
     var allFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
     var currentDir by remember { mutableStateOf<DocumentFile?>(null) }
     var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var libraryFiles by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var activeCategory by remember { mutableStateOf("Все") }
     val preferences = remember { context.getSharedPreferences("neo_files", android.content.Context.MODE_PRIVATE) }
@@ -173,6 +174,10 @@ private fun NeoFilesApp() {
 
     LaunchedEffect(currentDir) { refresh() }
     LaunchedEffect(rootDir, scanVersion) {
+        val root = rootDir
+        libraryFiles = if (root == null) emptyList() else withContext(Dispatchers.IO) { scanAllFiles(root) }
+    }
+    LaunchedEffect(rootDir, scanVersion) {
         val selectedRoot = rootDir
         if (selectedRoot != null) {
             scanningStorage = true
@@ -252,11 +257,43 @@ private fun NeoFilesApp() {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     hasFolder = rootDir != null,
-                    fileCount = entries.size,
+                    fileCount = libraryFiles.size,
+                    recentFiles = libraryFiles.filter { it.uri.toString() in recentUris }.sortedByDescending { it.lastModified() }.take(6),
+                    favoriteFiles = libraryFiles.filter { it.uri.toString() in favoriteUris }.take(6),
+                    onOpenFile = { file ->
+                        runCatching {
+                            val mime = file.type ?: "*/*"
+                            context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
+                            val updated = (listOf(file.uri.toString()) + recentUris.filterNot { it == file.uri.toString() }).take(40).toSet()
+                            recentUris = updated; preferences.edit().putStringSet("recent", updated).apply()
+                        }.onFailure { message = "Не удалось открыть файл" }
+                    },
                     onBrowse = { selectedTab = 1; if (rootDir == null) treePicker.launch(null) },
                     onCategory = { category -> activeCategory = category; selectedTab = 1; if (rootDir == null) treePicker.launch(null) }
                 )
-                in 1..6 -> FilesScreen(
+                in 2..5 -> LibraryScreen(
+                    modifier = Modifier.padding(padding),
+                    title = when (tab) { 2 -> "Изображения"; 3 -> "Видео"; 4 -> "Музыка"; else -> "Загрузки" },
+                    files = libraryFiles.filter { file ->
+                        if (tab == 2) file.type.orEmpty().startsWith("image/")
+                        else if (tab == 3) file.type.orEmpty().startsWith("video/")
+                        else if (tab == 4) file.type.orEmpty().startsWith("audio/")
+                        else isDownloadFile(file)
+                    }.filter { showHidden || !it.name.orEmpty().startsWith(".") }.filter { it.name.orEmpty().contains(query, true) },
+                    query = query,
+                    onQuery = { query = it },
+                    grid = grid,
+                    onGrid = { grid = !grid },
+                    onOpen = { file ->
+                        runCatching {
+                            val mime = file.type ?: "*/*"
+                            context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
+                            val updated = (listOf(file.uri.toString()) + recentUris.filterNot { it == file.uri.toString() }).take(40).toSet()
+                            recentUris = updated; preferences.edit().putStringSet("recent", updated).apply()
+                        }.onFailure { message = "Не удалось открыть файл" }
+                    }
+                )
+                1, 6 -> FilesScreen(
                     modifier = Modifier.padding(padding),
                     entries = entries.filter { (selectedTab == 6 || showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) && when (activeCategory) { "Избранное" -> it.uri.toString() in favoriteUris; "Недавние" -> it.uri.toString() in recentUris; "Корзина" -> selectedTab == 6; else -> matchesCategory(it, activeCategory) } }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
@@ -483,7 +520,11 @@ private fun NeoFilesApp() {
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, onBrowse: () -> Unit, onCategory: (String) -> Unit) {
+private fun HomeScreen(
+    modifier: Modifier, hasFolder: Boolean, fileCount: Int,
+    recentFiles: List<DocumentFile>, favoriteFiles: List<DocumentFile>,
+    onOpenFile: (DocumentFile) -> Unit, onBrowse: () -> Unit, onCategory: (String) -> Unit
+) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -512,7 +553,103 @@ private fun HomeScreen(modifier: Modifier, hasFolder: Boolean, fileCount: Int, o
                 }
             }
         }
+        Text("Недавние файлы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (recentFiles.isEmpty()) Text("Недавно открытые файлы появятся здесь", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        recentFiles.forEach { file -> LibraryFileRow(file, onOpenFile) }
+        Text("Избранное", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (favoriteFiles.isEmpty()) Text("Добавляй файлы в избранное через меню файла", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        favoriteFiles.forEach { file -> LibraryFileRow(file, onOpenFile) }
     }
+}
+
+@Composable
+private fun LibraryScreen(
+    modifier: Modifier, title: String, files: List<DocumentFile>, query: String,
+    onQuery: (String) -> Unit, grid: Boolean, onGrid: () -> Unit,
+    onOpen: (DocumentFile) -> Unit
+) {
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onGrid) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Изменить вид") }
+        }
+        OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Поиск") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+        Text("${files.size} файлов", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+        if (files.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Файлы не найдены. Проверь выбранную папку и доступ к хранилищу.")
+        } else if (grid) {
+            LazyVerticalGrid(columns = GridCells.Adaptive(140.dp), contentPadding = PaddingValues(bottom = 90.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                gridItems(files, key = { it.uri.toString() }) { file ->
+                    Card(Modifier.fillMaxWidth().clickable { onOpen(file) }, shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(libraryIcon(file), null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(file.name ?: "Без названия", maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                            Text(formatSize(file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(files, key = { it.uri.toString() }) { file -> LibraryFileRow(file, onOpen) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryFileRow(file: DocumentFile, onOpen: (DocumentFile) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onOpen(file) }.padding(vertical = 9.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(libraryIcon(file), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(file.name ?: "Без названия", maxLines = 1, fontWeight = FontWeight.Medium)
+            Text("${formatSize(file.length())} • ${java.text.DateFormat.getDateInstance().format(java.util.Date(file.lastModified()))}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Default.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun libraryIcon(file: DocumentFile): androidx.compose.ui.graphics.vector.ImageVector {
+    val mime = file.type.orEmpty()
+    return when {
+        mime.startsWith("image/") -> Icons.Default.Image
+        mime.startsWith("video/") -> Icons.Default.VideoFile
+        mime.startsWith("audio/") -> Icons.Default.AudioFile
+        else -> Icons.Default.InsertDriveFile
+    }
+}
+
+private fun scanAllFiles(root: DocumentFile): List<DocumentFile> {
+    val found = mutableListOf<DocumentFile>()
+    val queue = ArrayDeque<DocumentFile>()
+    queue.add(root)
+    var visited = 0
+    while (queue.isNotEmpty() && visited < 10000) {
+        val dir = queue.removeFirst()
+        dir.listFiles().forEach { file ->
+            if (visited++ >= 10000) return@forEach
+            if (file.isDirectory) {
+                if (file.name != ".NEO_TRASH") queue.add(file)
+            } else if (file.name != null) found.add(file)
+        }
+    }
+    return found
+}
+
+private fun isDownloadFile(file: DocumentFile): Boolean {
+    var current: DocumentFile? = file.parentFile
+    repeat(20) {
+        val name = current?.name ?: return false
+        if (name.equals("Download", true) || name.equals("Downloads", true)) return true
+        current = current?.parentFile
+    }
+    return file.name.orEmpty().contains("download", true)
 }
 
 @Composable
