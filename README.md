@@ -1,24 +1,31 @@
 # NEO FILES
 
-A modern Android file manager built with Kotlin, Jetpack Compose and Material 3.
+An Android file-manager foundation built with Kotlin, Jetpack Compose and Material 3.
 
-## Current implementation
+## Implemented in the current baseline
 
-- Home dashboard with storage overview and quick categories
-- Browse a folder selected by the user through Android's Storage Access Framework
-- Search, sort and switch between list/grid layouts
-- Create folders, rename, delete and share files
-- Light, dark and system theme settings
-- Responsive Material 3 interface with subtle motion
-- GitHub Actions workflow for building a debug APK
+- Home screen and three-section navigation
+- User-selected folder access through Android Storage Access Framework
+- Persistent URI permission for the selected folder during normal app use
+- Browse folders and files, including nested folders
+- Name search within the current folder
+- Folder-first alphabetical ordering
+- List and grid layouts
+- Create folders, delete items, open files and share files
+- Light, dark and system theme choices
+- GitHub Actions workflow configured to build a debug APK
+
+## Not yet implemented
+
+Rename and move operations, multi-select, archive tools, duplicate detection, trash, storage analysis, media-specific views, persistent settings, and a signed release APK are not part of this initial baseline.
 
 ## Storage access
 
-Android restricts access to shared storage. NEO FILES asks the user to select a folder using the system folder picker and persists that permission. It does not bypass Android sandboxing or access other apps' private data.
+Android restricts access to shared storage. NEO FILES asks the user to select a folder using the system folder picker. It does not bypass Android sandboxing or access other apps' private data.
 
 ## Build
 
-Open **Actions** in GitHub and run **Android CI**. The workflow builds a debug APK and uploads it as an artifact.
+Open **Actions** in GitHub and select **Android CI**. The workflow is configured to build a debug APK and upload it as an artifact. A successful build has not yet been confirmed.
 
 ## Requirements
 
