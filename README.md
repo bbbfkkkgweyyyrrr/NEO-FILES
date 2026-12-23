@@ -25,7 +25,7 @@ An Android file manager built with Kotlin, Jetpack Compose and Material 3.
 
 ## Storage access
 
-Android restricts access to shared storage. NEO FILES asks the user to select folders using the system folder picker. It does not bypass Android sandboxing or access other apps' private data. Copy, move and archive operations are performed only within folders the user grants access to.
+Android restricts access to shared storage. NEO FILES supports two access modes: user-selected folders through the Storage Access Framework, and the Android special "All files access" permission (`MANAGE_EXTERNAL_STORAGE`) requested from the app's Settings screen. The user must grant this permission manually in Android settings. It allows access to shared storage, but not other apps' private data or protected system partitions. Distribution through Google Play is subject to Google's restricted-permission policy for `MANAGE_EXTERNAL_STORAGE`.
 
 ## Build
 
