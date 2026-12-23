@@ -55,6 +55,13 @@ private fun NeoFilesApp() {
     var newFolderName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var showHidden by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("Имя") }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var detailsText by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val isDark = if (systemTheme) androidx.compose.foundation.isSystemInDarkTheme() else dark
@@ -112,11 +119,23 @@ private fun NeoFilesApp() {
                 )
                 1 -> FilesScreen(
                     modifier = Modifier.padding(padding),
-                    entries = entries.filter { it.name.orEmpty().contains(query, true) },
+                    entries = entries.filter { (showHidden || !it.name.orEmpty().startsWith(".")) && it.name.orEmpty().contains(query, true) }.let { list -> when (sortMode) { "Размер" -> list.sortedBy { it.length() }; "Сначала файлы" -> list.sortedBy { it.isDirectory }; "Сначала папки" -> list.sortedBy { !it.isDirectory }; else -> list.sortedBy { it.name.orEmpty().lowercase(Locale.getDefault()) } } },
                     query = query,
                     onQuery = { query = it },
                     grid = grid,
                     onGrid = { grid = !grid },
+                    selectedUris = selectedUris,
+                    onToggleSelect = { file -> selectedUris = if (file.uri.toString() in selectedUris) selectedUris - file.uri.toString() else selectedUris + file.uri.toString() },
+                    onDeleteSelected = { selected ->
+                        val ok = selected.mapNotNull { uri -> entries.firstOrNull { it.uri.toString() == uri } }.all { it.delete() }
+                        selectedUris = emptySet(); refresh(); message = if (ok) "Выбранное удалено" else "Некоторые элементы не удалось удалить"
+                    },
+                    onRename = { file -> renameTarget = file; renameText = file.name.orEmpty() },
+                    onDetails = { file -> detailsText = "Имя: ${file.name ?: "—"}\\nТип: ${if (file.isDirectory) "Папка" else "Файл"}\\nРазмер: ${formatSize(file.length())}\\nИзменён: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}" },
+                    showHidden = showHidden,
+                    onShowHidden = { showHidden = it },
+                    sortMode = sortMode,
+                    onSort = { sortMode = it },
                     hasFolder = currentDir != null,
                     onChoose = { treePicker.launch(null) },
                     onOpen = { file ->
@@ -156,7 +175,7 @@ private fun NeoFilesApp() {
             }
         }
 
-        if (showCreate) {
+        if (renameTarget != null) {\n            AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Переименовать") }, text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("Новое имя") }) }, confirmButton = { TextButton(onClick = { val target = renameTarget; val ok = target?.renameTo(renameText.trim()) == true; renameTarget = null; refresh(); message = if (ok) "Переименовано" else "Не удалось переименовать" }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } })\n        }\n        detailsText?.let { detail -> AlertDialog(onDismissRequest = { detailsText = null }, title = { Text("Сведения") }, text = { Text(detail) }, confirmButton = { TextButton(onClick = { detailsText = null }) { Text("Закрыть") } }) }\n\n        if (showCreate) {
             AlertDialog(
                 onDismissRequest = { showCreate = false },
                 title = { Text("Новая папка") },
@@ -253,7 +272,7 @@ private fun FilesScreen(
 }
 
 @Composable
-private fun FileGridItem(file: DocumentFile, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun FileGridItem(file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onRename: () -> Unit, onDetails: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,7 +294,7 @@ private fun FileGridItem(file: DocumentFile, onOpen: () -> Unit, onShare: () -> 
 }
 
 @Composable
-private fun FileRow(file: DocumentFile, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun FileRow(file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onRename: () -> Unit, onDetails: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +307,7 @@ private fun FileRow(file: DocumentFile, onOpen: () -> Unit, onShare: () -> Unit,
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                    DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() }, leadingIcon = { Icon(Icons.Default.Edit, null) })\n                    DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() }, leadingIcon = { Icon(Icons.Default.Info, null) })\n                    DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
                     DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
                 }
             }
