@@ -165,7 +165,7 @@ private fun NeoFilesApp() {
                         selectedUris = emptySet(); refresh(); message = if (ok) "Выбранное удалено" else "Некоторые элементы не удалось удалить"
                     },
                     onRename = { file -> renameTarget = file; renameText = file.name.orEmpty() },
-                    onDetails = { file -> detailsText = "Имя: ${file.name ?: "—"}\\nТип: ${if (file.isDirectory) "Папка" else "Файл"}\\nРазмер: ${formatSize(file.length())}\\nИзменён: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}" },
+                    onDetails = { file -> detailsText = "Имя: ${file.name ?: "—"}\nТип: ${if (file.isDirectory) "Папка" else "Файл"}\nРазмер: ${formatSize(file.length())}\nИзменён: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}" },
                     showHidden = showHidden,
                     onShowHidden = { showHidden = it },
                     sortMode = sortMode,
@@ -275,6 +275,8 @@ private fun FilesScreen(
     selectedUris: Set<String>,
     onToggleSelect: (DocumentFile) -> Unit,
     onClearSelection: () -> Unit,
+    onTransferSelected: (String) -> Unit,
+    onArchiveSelected: (Set<String>) -> Unit,
     onDeleteSelected: (Set<String>) -> Unit,
     onRename: (DocumentFile) -> Unit,
     onDetails: (DocumentFile) -> Unit,
@@ -293,7 +295,10 @@ private fun FilesScreen(
             Text("Файлы", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (selectedUris.isNotEmpty()) {
                 Text("${selectedUris.size}", color = NeoRed)
-                IconButton(onClick = { onTransferSelected("copy") }) { Icon(Icons.Default.ContentCopy, "Копировать выбранное") }\n                IconButton(onClick = { onTransferSelected("move") }) { Icon(Icons.Default.DriveFileMove, "Переместить выбранное") }\n                IconButton(onClick = { onArchiveSelected(selectedUris) }) { Icon(Icons.Default.FolderZip, "Создать ZIP") }\n                IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
+                IconButton(onClick = { onTransferSelected("copy") }) { Icon(Icons.Default.ContentCopy, "Копировать выбранное") }
+                IconButton(onClick = { onTransferSelected("move") }) { Icon(Icons.Default.DriveFileMove, "Переместить выбранное") }
+                IconButton(onClick = { onArchiveSelected(selectedUris) }) { Icon(Icons.Default.FolderZip, "Создать ZIP") }
+                IconButton(onClick = { onDeleteSelected(selectedUris) }) { Icon(Icons.Default.Delete, "Удалить выбранное") }
                 IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, "Снять выбор") }
             }
             IconButton(onClick = onBack, enabled = hasFolder) { Icon(Icons.Default.ArrowUpward, "Назад") }
