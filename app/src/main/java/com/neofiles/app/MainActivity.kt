@@ -578,7 +578,7 @@ private fun FilesScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
                 items(entries, key = { it.uri.toString() }) { file ->
                     FileRow(
-                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize,
+                        file = file, selected = file.uri.toString() in selectedUris, iconSize = iconSize, monochromeIcons = monochromeIcons,
                         onToggleSelect = { onToggleSelect(file) }, favorite = file.uri.toString() in favoriteUris,
                         onToggleFavorite = { onToggleFavorite(file) }, onOpen = { onOpen(file) },
                         onShare = { onShare(file) }, onDelete = { onDelete(file) },
