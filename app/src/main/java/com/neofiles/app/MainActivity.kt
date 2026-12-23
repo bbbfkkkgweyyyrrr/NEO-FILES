@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +64,9 @@ private fun NeoFilesApp() {
     var showCreate by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var storageStats by remember { mutableStateOf<StorageStats?>(null) }
+    var scanningStorage by remember { mutableStateOf(false) }
+    var scanVersion by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
@@ -117,6 +122,14 @@ private fun NeoFilesApp() {
     }
 
     LaunchedEffect(currentDir) { refresh() }
+    LaunchedEffect(rootDir, scanVersion) {
+        val selectedRoot = rootDir
+        if (selectedRoot != null) {
+            scanningStorage = true
+            storageStats = withContext(Dispatchers.IO) { scanStorage(selectedRoot) }
+            scanningStorage = false
+        } else storageStats = null
+    }
 
     LaunchedEffect(message) {
         message?.let { snackbarHostState.showSnackbar(it); message = null }
@@ -133,6 +146,7 @@ private fun NeoFilesApp() {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text("Файлы") })
                     NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.PieChart, null) }, label = { Text("Анализ") })
                 }
             },
             floatingActionButton = {
@@ -219,12 +233,20 @@ private fun NeoFilesApp() {
                         selectedUris = emptySet(); currentDir = if (parent != null) parent else rootDir
                     }
                 )
-                else -> SettingsScreen(
+                2 -> SettingsScreen(
                     modifier = Modifier.padding(padding),
                     dark = dark,
                     systemTheme = systemTheme,
                     onDark = { dark = it; systemTheme = false },
                     onSystem = { systemTheme = it }
+                )
+                else -> StorageScreen(
+                    modifier = Modifier.padding(padding),
+                    stats = storageStats,
+                    scanning = scanningStorage,
+                    hasFolder = rootDir != null,
+                    onRefresh = { scanVersion++ },
+                    onChooseFolder = { treePicker.launch(null) }
                 )
             }
         }
@@ -499,6 +521,48 @@ private fun FileRow(
 }
 
 @Composable
+private fun StorageScreen(
+    modifier: Modifier,
+    stats: StorageStats?,
+    scanning: Boolean,
+    hasFolder: Boolean,
+    onRefresh: () -> Unit,
+    onChooseFolder: () -> Unit
+) {
+    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Анализ хранилища", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onRefresh, enabled = hasFolder && !scanning) { Icon(Icons.Default.Refresh, "Пересканировать") }
+        }
+        if (!hasFolder) {
+            Text("Сначала выбери папку для анализа.")
+            Button(onClick = onChooseFolder) { Text("Выбрать папку") }
+        } else if (scanning) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Сканирование папок и файлов…")
+        } else if (stats != null) {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Общий размер файлов", style = MaterialTheme.typography.titleMedium)
+                    Text(formatSize(stats.bytes), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = NeoRed)
+                    Text("${stats.files} файлов • ${stats.folders} папок", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Крупнейшие файлы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (stats.largest.isEmpty()) Text("Файлы не найдены.")
+            else stats.largest.forEachIndexed { index, item ->
+                ListItem(
+                    headlineContent = { Text(item.first, maxLines = 1) },
+                    supportingContent = { Text(formatSize(item.second)) },
+                    leadingContent = { Text("${index + 1}", color = NeoRed, fontWeight = FontWeight.Bold) }
+                )
+            }
+            Text("Сканирование ограничено 10 000 элементов за один проход.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -522,6 +586,39 @@ private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boole
         ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
         Text("Доступ к файлам предоставляется только для папок, которые ты выбрал через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private data class StorageStats(
+    val files: Int,
+    val folders: Int,
+    val bytes: Long,
+    val largest: List<Pair<String, Long>>
+)
+
+private fun scanStorage(root: DocumentFile): StorageStats {
+    var files = 0
+    var folders = 0
+    var bytes = 0L
+    var visited = 0
+    val largest = mutableListOf<Pair<String, Long>>()
+    fun visit(directory: DocumentFile) {
+        if (visited >= 10_000) return
+        directory.listFiles().forEach { item ->
+            if (visited >= 10_000) return@forEach
+            visited++
+            if (item.isDirectory) {
+                folders++
+                visit(item)
+            } else {
+                files++
+                val size = item.length()
+                bytes += size
+                largest.add((item.name ?: "Без названия") to size)
+            }
+        }
+    }
+    visit(root)
+    return StorageStats(files, folders, bytes, largest.sortedByDescending { it.second }.take(10))
 }
 
 private fun matchesCategory(file: DocumentFile, category: String): Boolean {
