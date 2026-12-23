@@ -4,10 +4,12 @@ An Android file manager built with Kotlin, Jetpack Compose and Material 3.
 
 ## Implemented
 
-- Home, Files and Settings sections
+- Home, Files, Settings and Storage Analysis sections
 - User-selected folder access through Android Storage Access Framework
 - Nested folder navigation
 - Search in the current folder
+- Image, video, music, document and folder filters
+- Persistent favorites and a recently opened filter
 - Name and size sorting, folders-first/files-first sorting
 - List and grid layouts
 - Hidden-file visibility toggle
@@ -16,6 +18,7 @@ An Android file manager built with Kotlin, Jetpack Compose and Material 3.
 - Copy and move selected files/folders to another user-selected destination
 - Create ZIP archives from selected items
 - File details (name, type, size and modified date)
+- Storage scan with file/folder counts and largest-file list (up to 10,000 entries per scan)
 - Open files with compatible Android apps and share through Android Sharesheet
 - Light, dark and system theme options
 - GitHub Actions workflow for debug APK builds
@@ -35,4 +38,4 @@ Open **Actions** and select **Android CI**. The workflow builds a debug APK and 
 
 ## Current status
 
-This is an actively developed baseline. A successful CI build and device testing are still required before treating it as a release.
+The app is under active development. A successful CI build of the latest commit and real-device testing are required before treating it as a release.
