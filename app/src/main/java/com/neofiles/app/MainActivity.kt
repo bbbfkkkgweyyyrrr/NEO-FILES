@@ -3,6 +3,9 @@ package com.neofiles.app
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -53,6 +56,7 @@ private fun NeoFilesApp() {
     var dark by remember { mutableStateOf(false) }
     var systemTheme by remember { mutableStateOf(true) }
     var rootDir by remember { mutableStateOf<DocumentFile?>(null) }
+    var allFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
     var currentDir by remember { mutableStateOf<DocumentFile?>(null) }
     var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var query by remember { mutableStateOf("") }
@@ -83,6 +87,31 @@ private fun NeoFilesApp() {
     fun refresh() {
         val dir = currentDir ?: return
         entries = dir.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase(Locale.getDefault()) ?: "" }))
+    }
+
+    val allFilesAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        allFilesAccess = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+        if (allFilesAccess) {
+            val storageRoot = DocumentFile.fromFile(Environment.getExternalStorageDirectory())
+            rootDir = storageRoot
+            currentDir = storageRoot
+            selectedTab = 1
+            message = "Доступ ко всему общему хранилищу включён"
+        }
+    }
+
+    fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+            allFilesAccessLauncher.launch(intent)
+        } else {
+            val storageRoot = DocumentFile.fromFile(Environment.getExternalStorageDirectory())
+            rootDir = storageRoot
+            currentDir = storageRoot
+            selectedTab = 1
+        }
     }
 
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -237,6 +266,8 @@ private fun NeoFilesApp() {
                     modifier = Modifier.padding(padding),
                     dark = dark,
                     systemTheme = systemTheme,
+                    allFilesAccess = allFilesAccess,
+                    onRequestAllFilesAccess = { requestAllFilesAccess() },
                     onDark = { dark = it; systemTheme = false },
                     onSystem = { systemTheme = it }
                 )
@@ -563,9 +594,27 @@ private fun StorageScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit) {
+private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boolean, allFilesAccess: Boolean, onRequestAllFilesAccess: () -> Unit, onDark: (Boolean) -> Unit, onSystem: (Boolean) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Доступ к хранилищу", style = MaterialTheme.typography.titleMedium, color = NeoRed)
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.FolderOpen, null, tint = NeoRed)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Доступ ко всем файлам", fontWeight = FontWeight.SemiBold)
+                        Text(if (allFilesAccess) "Разрешение выдано" else "Разрешение не выдано", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(if (allFilesAccess) Icons.Default.CheckCircle else Icons.Default.Lock, null, tint = if (allFilesAccess) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("После выдачи разрешения NEO FILES сможет просматривать и изменять файлы в общем хранилище, включая вложенные папки. Закрытые данные других приложений и системные разделы останутся недоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onRequestAllFilesAccess, modifier = Modifier.fillMaxWidth(), enabled = !allFilesAccess) {
+                    Text(if (allFilesAccess) "Доступ уже включён" else "Выдать разрешение")
+                }
+            }
+        }
         Text("Внешний вид", style = MaterialTheme.typography.titleMedium, color = NeoRed)
         Card {
             Column {
@@ -584,7 +633,7 @@ private fun SettingsScreen(modifier: Modifier, dark: Boolean, systemTheme: Boole
         }
         Text("О приложении", style = MaterialTheme.typography.titleMedium, color = NeoRed)
         ListItem(headlineContent = { Text("NEO FILES") }, supportingContent = { Text("Версия 1.0.0 • Android") }, leadingContent = { Icon(Icons.Default.Info, null) })
-        Text("Доступ к файлам предоставляется только для папок, которые ты выбрал через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Если не выдавать полный доступ, приложение продолжит работать с папками, выбранными вручную через системное окно Android.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
