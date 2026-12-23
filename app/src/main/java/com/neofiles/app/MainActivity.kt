@@ -466,6 +466,7 @@ private fun FileGridItem(
 @Composable
 private fun FileRow(
     file: DocumentFile, selected: Boolean, onToggleSelect: () -> Unit,
+    favorite: Boolean, onToggleFavorite: () -> Unit,
     onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit,
     onRename: () -> Unit, onDetails: () -> Unit
 ) {
@@ -486,6 +487,7 @@ private fun FileRow(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (favorite) "Убрать из избранного" else "В избранное") }, onClick = { menu = false; onToggleFavorite() }, leadingIcon = { Icon(Icons.Default.Star, null) })
                     DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() }, leadingIcon = { Icon(Icons.Default.Edit, null) })
                     DropdownMenuItem(text = { Text("Сведения") }, onClick = { menu = false; onDetails() }, leadingIcon = { Icon(Icons.Default.Info, null) })
                     DropdownMenuItem(text = { Text("Поделиться") }, onClick = { menu = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
